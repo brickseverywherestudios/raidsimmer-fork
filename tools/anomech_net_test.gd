@@ -37,7 +37,21 @@ func _ready() -> void:
 	var seat: String = args.get("test-seat", "r2")
 	if args.has("test-arena"):
 		_build_arena(seat)
+	# Stands in for FRU-Sim's FailList: the host's kills go on it (with --test-kills, a mortal host).
+	var script := GDScript.new()
+	script.source_code = "extends Node\nvar lines := []\nfunc add_line(text):\n\tlines.append(text)\n"
+	script.reload()
+	fail_list.set_script(script)
+	fail_list.add_to_group("fail_list")
+	add_child(fail_list)
+	expect_kills = args.has("test-kills")
 	AnoMechNet.join(args.get("test-relay", "ws://127.0.0.1:7891"), code, "FRU-Sim test", seat)
+
+
+var fail_list := Node.new()
+var expect_kills := false
+var judged_in_run := 0
+var judged_outside := 0
 
 
 # --test-arena: FRU-Sim's character layer with stand-ins, so AnoMechPartySync attaches and moves
@@ -95,6 +109,10 @@ func _process(delta: float) -> void:
 	stats["joined"] = stats["joined"] or AnoMechNet.is_joined()
 	if AnoMechNet.my_seat() != "":
 		stats["seat"] = AnoMechNet.my_seat()
+	# FRU-Sim's own fail checks are off exactly while the host runs.
+	if AnoMechNet.judges_fails():
+		judged_in_run += 1 if AnoMechNet.running else 0
+		judged_outside += 0 if AnoMechNet.running else 1
 	for key in AnoMechNet.seat_poses:
 		var pose: Dictionary = AnoMechNet.seat_poses[key]
 		if last_seen.get(key, -1) == pose["at"]:
@@ -119,6 +137,10 @@ func _finish() -> void:
 		var sync := get_node_or_null("AnoMechPartySync")
 		print("[test] arena: party sync attached=%s, seats placed %d, off %d" % [sync != null, arena_checks["placed"], arena_checks["off"]])
 		ok = ok and sync != null and arena_checks["placed"] > 100 and arena_checks["off"] * 20 < arena_checks["placed"]
+	print("[test] fail list: %s; FRU-Sim's checks off for %d frames of runs, %d outside" % [fail_list.lines, judged_in_run, judged_outside])
+	ok = ok and judged_in_run > 0 and judged_outside == 0
+	if expect_kills:
+		ok = ok and fail_list.lines.size() == stats["kills"].size() and not fail_list.lines.is_empty()
 	print("[test] ", "PASS" if ok else "FAIL")
 	await get_tree().create_timer(0.3).timeout
 	get_tree().quit(0 if ok else 1)

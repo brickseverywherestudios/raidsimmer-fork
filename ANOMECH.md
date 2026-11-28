@@ -12,11 +12,14 @@ Ultimate Relativity**, **P3 Apocalypse**, **P4 Darklit Dragonsong**, **P4 Crysta
 **P5 Fulgent Blade** and **P5 Paradise Regained** (with the Polarizing Strikes AnoMech runs on
 after it). For anything else (Diamond Dust, which FRU-Sim doesn't have) FRU-Sim only shows
 positions. While seated in a session, FRU-Sim's own arena waits for the host instead of starting
-a run of its own.
+a run of its own, and loads every mechanic's scene in the background, so it can switch to the
+host's as soon as it starts. If it starts late (a scene still loading), it catches up to the host's
+clock, making at once the calls it skipped.
 
 Throughout, FRU-Sim's hits land when the host decides who each one hits, not when its damage shows
-(a little later, in AnoMech as in the game). The host decides; FRU-Sim's own fail checks still
-show, as a guide. What FRU-Sim can work out from the host's rolls (who holds which debuff, where
+(a little later, in AnoMech as in the game). The host decides who fails: on its runs FRU-Sim's own
+fail checks are off (they'd judge the host's bots by FRU-Sim's strat), and the fail list shows the
+host's deaths instead ("You died: …"). What FRU-Sim can work out from the host's rolls (who holds which debuff, where
 the towers are) it draws itself; what the host aims at whoever is nearest or furthest at that
 moment (hourglass lasers, the wings, Polarizing Strikes' lines, Path of Light, the Oracle's jumps,
 Tidal Light) it draws from the host's own casts as they arrive, so it never picks a different
@@ -161,15 +164,20 @@ packets (`move`, `setPos`) are world space. FFXIV facing is `atan2(dx, dz)`.
 
 Against an AnoMech host (for a host without the game, see `ExternalPeerHost` on the mekfork
 `fru-sim-harness` branch; `ANOMECH_HARNESS_SCENARIO` names the scenario it runs, by class, such
-as `FruP3UltimateRelativityScenario`; the default is `FruP5FulgentBladeScenario`):
+as `FruP3UltimateRelativityScenario`; the default is `FruP5FulgentBladeScenario`. It's immortal
+unless `ANOMECH_HARNESS_MORTAL=1`, and only a mortal host tells its peers about deaths):
 
 ```
 godot --headless --path . res://tools/anomech_net_test.tscn -- --test-relay=ws://127.0.0.1:7891 \
-    --test-code=ABC234 --test-seat=r2 --test-seconds=45 [--test-arena]
+    --test-code=ABC234 --test-seat=r2 --test-seconds=45 [--test-arena] [--test-kills]
 ```
 
-It exits 0 once it has been seated, entered a run and seen the host's seats move. `--test-arena`
-also builds stand-in characters, so party sync places them and reports the player's pose.
+It exits 0 once it has been seated, entered a run and seen the host's seats move, with FRU-Sim's
+own fail checks off exactly while the host runs. `--test-arena` also builds stand-in characters,
+so party sync places them and reports the player's pose. `--test-kills` (against a mortal host)
+also expects each of the host's deaths on the fail list.
+
+To play against the test host, run the game itself with the `--anomech-*` arguments above.
 
 `tools/anomech_fb_test.tscn` (same arguments; the host must be running Fulgent Blade) plays
 FRU-Sim's real ExawaveController on the host's rolls and clock, and holds every exaline hit it fires

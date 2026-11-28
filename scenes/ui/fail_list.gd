@@ -17,9 +17,18 @@ const MOVE_UI_BG_SIZE = Vector2(226, 234)
 func _ready():
 	section_key = "fail_list"
 	GameEvents.ui_ready.connect(on_ui_ready)
+	add_to_group("fail_list")
 
 
 func add_fail(text: String) -> void:
+	# On an AnoMech host's run the host decides who fails, and its kills are listed instead
+	# (scripts/anomech): FRU-Sim's own checks would judge its bots by FRU-Sim's strat.
+	if AnoMechNet.judges_fails():
+		return
+	add_line(text)
+
+
+func add_line(text: String) -> void:
 	# Add player first
 	var fail_label : Label = label_scene.instantiate()
 	fail_label.text = text

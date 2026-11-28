@@ -223,6 +223,7 @@ func _process(delta: float) -> void:
 			_on_frame(packet)
 	if state == State.JOINED:
 		_attach_party_sync()
+		_preload_run_scenes()
 		_tick_pose(delta)
 
 
@@ -414,7 +415,10 @@ func _dispatch(type: String, m: Dictionary) -> void:
 			if running and AnoMechWire.role_key(AnoMechWire.parse_role(m.get("Role", -1))) == my_seat():
 				forced_move.emit(type, AnoMechWire.local_to_sim(Vector3(float(m.get("X", 0)), 0, float(m.get("Z", 0)))))
 		"killed":
-			seat_killed.emit(AnoMechWire.role_key(AnoMechWire.parse_role(m.get("Role", -1))), String(m.get("Cause", "")))
+			var killed := AnoMechWire.role_key(AnoMechWire.parse_role(m.get("Role", -1)))
+			var cause := String(m.get("Cause", ""))
+			seat_killed.emit(killed, cause)
+			_list_kill(killed, cause)
 		"kick":
 			if String(m.get("PeerId", "")).to_lower() == my_peer_id:
 				leave()
@@ -585,17 +589,38 @@ func play_on_host_clock(player: AnimationPlayer, animation: String, offset: floa
 	if not is_nan(at) and at < 0.0:
 		await get_tree().create_timer(-at).timeout
 		at = host_clock() - offset
-	player.play(animation)
-	if not is_nan(at) and at > 0.0:
-		if at > 0.25:
-			push_warning("[AnoMech] Started %.2fs behind the host." % at)
-		player.seek(at, true)
+	if is_nan(at) or at <= 0.0:
+		player.play(animation)
+		return
+	if at > 0.25:
+		push_warning("[AnoMech] Started %.2fs behind the host." % at)
+	# Starting partway makes none of the calls before that point: they're made now, late, instead.
+	# (A seek would make the last of them a second time.)
+	_call_skipped(player, player.get_animation(animation), at)
+	player.play_section(animation, at)
+
+
+func _call_skipped(player: AnimationPlayer, animation: Animation, before: float) -> void:
+	var root := player.get_node(player.root_node)
+	var calls := []
+	for track in animation.get_track_count():
+		if animation.track_get_type(track) != Animation.TYPE_METHOD:
+			continue
+		var target := root.get_node_or_null(animation.track_get_path(track))
+		for key in animation.track_get_key_count(track):
+			if animation.track_get_key_time(track, key) < before and target != null:
+				calls.append([animation.track_get_key_time(track, key), target, animation.track_get_key_value(track, key)])
+	calls.sort_custom(func(a, b): return a[0] < b[0])
+	for call in calls:
+		call[1].callv(call[2]["method"], call[2].get("args", []))
 
 
 func _on_run_rolls(type: String, m: Dictionary) -> void:
 	if not running or my_seat() == "":
 		return
 	var run: Dictionary = RUNS[type]
+	if debug_log:
+		print("[AnoMech] %s arrived at host time %.2f" % [type, host_clock()])
 	_pending_run = {"type": type, "message": m}
 	_run_scene = run["scene"]
 	_set_status("Host started %s" % type.trim_prefix("fru").trim_suffix("AiReplayState"))
@@ -606,7 +631,49 @@ func _on_run_rolls(type: String, m: Dictionary) -> void:
 	if SavedVariables.save_data.has("settings"):
 		SavedVariables.save_data["settings"]["player_role"] = seat_index
 	if load_run_scenes and ResourceLoader.exists(_run_scene):
-		get_tree().change_scene_to_file(_run_scene)
+		var scene = _run_scenes.get(_run_scene)
+		if debug_log:
+			print("[AnoMech] opening %s, %s" % [_run_scene, "preloaded" if scene is PackedScene else "still loading" if scene is bool else "not preloaded"])
+		if scene is bool:
+			scene = ResourceLoader.load_threaded_get(_run_scene)
+			_run_scenes[_run_scene] = scene
+		if scene is PackedScene:
+			get_tree().change_scene_to_packed(scene)
+		else:
+			get_tree().change_scene_to_file(_run_scene)
+
+
+## Whether the host, not FRU-Sim's own checks, says who fails: on its runs, while seated.
+func judges_fails() -> bool:
+	return running and my_seat() != ""
+
+
+# The host's kills go on FRU-Sim's fail list, in place of FRU-Sim's own checks.
+func _list_kill(key: String, cause: String) -> void:
+	var fail_list := get_tree().get_first_node_in_group("fail_list")
+	if fail_list == null or key == "":
+		return
+	var who: String = "You" if key == my_seat() \
+		else names.get(claimed_by[key], key) if claimed_by.has(key) else Global.ROLE_NAMES.get(key, key)
+	fail_list.add_line("%s died: %s" % [who, cause] if cause != "" else "%s died." % who)
+
+
+# Every scene a host run may open, loaded in the background once seated and kept, so that
+# switching to the host's mechanic as it starts takes no loading: path -> PackedScene, or true
+# while it loads.
+var _run_scenes := {}
+
+
+func _preload_run_scenes() -> void:
+	if not load_run_scenes or my_seat() == "":
+		return
+	for type in RUNS:
+		var path: String = RUNS[type]["scene"]
+		if not _run_scenes.has(path):
+			if ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path) == OK:
+				_run_scenes[path] = true
+		elif _run_scenes[path] is bool and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+			_run_scenes[path] = ResourceLoader.load_threaded_get(path)
 
 
 func _on_run_ended() -> void:

@@ -12,12 +12,29 @@ const STALE_MS := 1500
 # How far ahead of its last pose a seat is carried at its velocity.
 const MAX_EXTRAPOLATE := 0.25
 const RUNNING_SPEED := 0.5
+# AnoMech's carry (ForcedMove.Carry): it starts after a moment and settles 0.9s in.
+const CARRY_START := 0.2
+const CARRY_SECONDS := 0.7
 
 
 func _ready() -> void:
 	# After the bots' own _physics_process, so the host's position wins.
 	process_physics_priority = 100
 	AnoMechNet.pose_provider = _own_pose
+	AnoMechNet.forced_move.connect(_on_forced_move)
+
+
+# The host moved this client's own character (a rewind, a teleport).
+func _on_forced_move(kind: String, position: Vector3) -> void:
+	var player := get_tree().get_first_node_in_group("player") as PlayableCharacter
+	if player == null:
+		return
+	if kind == "teleport":
+		player.global_position = Vector3(position.x, 0.0, position.z)
+		return
+	await get_tree().create_timer(CARRY_START).timeout
+	if is_instance_valid(player):
+		player.slide(Vector2(position.x, position.z), CARRY_SECONDS)
 
 
 func _exit_tree() -> void:

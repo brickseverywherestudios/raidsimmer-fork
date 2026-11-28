@@ -27,15 +27,15 @@ const EXALINE := "exaline"
 const WAVE_HIT_LENGTH := 1.6
 
 # AnoMech's run clock (FruP5FulgentBladeScenario): each group's strips start with a cast, then
-# roll as instant hits whose damage lands a little after.
+# roll as instant hits. These are when the host decides who each hits; its damage shows a little
+# later (TimingSpec.DamageDelay), but whoever stands there then is hit.
 const ANOMECH_STRIP_STARTS := [11.55, 15.6, 19.55]
 const ANOMECH_FIRST_CAST := 6.7
 const ANOMECH_ROLL_START := 18.6
 const ANOMECH_GROUP_STEP := 4.0
 const ANOMECH_HIT_STEP := 2.05
-const ANOMECH_ROLL_DAMAGE_DELAY := 0.63
 const ANOMECH_AKH_MORN_PICK := 34.05
-const ANOMECH_AKH_MORN_HIT := 34.45 + 0.34
+const ANOMECH_AKH_MORN_HIT := 34.45
 
 
 # ---- AnoMech's layout --------------------------------------------------------
@@ -180,7 +180,7 @@ static func offset() -> float:
 static func anomech_hit_time(group: int, hit: int) -> float:
 	if hit == 0:
 		return ANOMECH_STRIP_STARTS[group] + ANOMECH_FIRST_CAST
-	return ANOMECH_ROLL_START + group * ANOMECH_GROUP_STEP + hit * ANOMECH_HIT_STEP + ANOMECH_ROLL_DAMAGE_DELAY
+	return ANOMECH_ROLL_START + group * ANOMECH_GROUP_STEP + hit * ANOMECH_HIT_STEP
 
 
 ## The exaline animation's wave_hit cues for group g, in its own time, so each lands on the host's.

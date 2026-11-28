@@ -36,18 +36,31 @@ var arena_rotation_deg: float
 var ne_tower: bool
 var dark_first: bool
 var towers: Dictionary
+# The AnoMech host's rolls while this run is theirs (scripts/anomech): its wings are drawn as the
+# host casts them.
+var net_state: Dictionary
 
 func start_sequence(new_party: Dictionary) -> void:
 	assert(new_party != null, "Error. Where the party at?")
-	ground_aoe_controller.preload_aoe(["circle", "wide_cone", "pr_tower"])
+	ground_aoe_controller.preload_aoe(["circle", "wide_cone", "pr_tower", "cone", "line"])
 	party = new_party
 	hide_bots_check_button.set_bots_visible()
 	hide_bots_check_button.disabled = true
-	
+
 	arena_rotation_deg = 120.0 * randi_range(0, 2)
 	ne_tower = randi() % 2 == 0
 	dark_first = randi() % 2 == 0
-	
+
+	var net_run: Dictionary = AnoMechNet.take_run(AnoMechParadise.MESSAGE)
+	if not net_run.is_empty():
+		net_state = AnoMechParadise.apply(self, net_run["message"])
+	if not net_state.is_empty():
+		AnoMechActions.attach(self, AnoMechParadise.action_shapes())
+		AnoMechTimeline.play(p5_pr_anim, AnoMechParadise.PR_ANIMATION, AnoMechParadise.PR_CUES)
+		return
+	# Seated in an AnoMech session: the host starts the run.
+	if AnoMechNet.holds_seat():
+		return
 	p5_pr_anim.play("p5_pr_seq")
 
 
@@ -143,7 +156,9 @@ func tower_1_hit():
 	dark_wing_effect.hide()
 	
 	tower_hit("s")
-	
+	if not net_state.is_empty():
+		return
+
 	# Wings 1 cleave and near/far tank buster.
 	var nearest_targets: Array = get_nearest_target_list(Vector2(0, 0), 8)
 	if dark_first:
@@ -183,7 +198,9 @@ func tower_2_hit():
 		tower_hit("ne")
 	else:
 		tower_hit("nw")
-	
+	if not net_state.is_empty():
+		return
+
 	# Wings 2 cleave and near/far tank buster.
 	var nearest_targets: Array = get_nearest_target_list(Vector2(0, 0), 8)
 	if dark_first:

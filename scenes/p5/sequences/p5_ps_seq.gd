@@ -30,6 +30,9 @@ const LIGHT_COLOR := Color.GOLD
 var party: Dictionary  # Standard role keys (m1, r1, etc.)
 var dark_tar_pos: Vector2
 var light_tar_pos: Vector2
+# On after the AnoMech host's Paradise Regained (scripts/anomech): its lines are drawn as the
+# host casts them, by p5_pr_seq's AnoMechActions.
+var net_run: Dictionary
 
 func start_sequence(new_party: Dictionary) -> void:
 	assert(new_party != null, "Error. Where the party at?")
@@ -37,7 +40,14 @@ func start_sequence(new_party: Dictionary) -> void:
 	party = new_party
 	hide_bots_check_button.disabled = true
 	hide_bots_check_button.set_bots_visible()
-	
+
+	net_run = AnoMechNet.active_run(AnoMechParadise.MESSAGE)
+	if not net_run.is_empty():
+		AnoMechTimeline.play(p5_ps_anim, AnoMechParadise.PS_ANIMATION, AnoMechParadise.PS_CUES, AnoMechParadise.PS_OFFSET)
+		return
+	# Seated in an AnoMech session: the host starts the run.
+	if AnoMechNet.holds_seat():
+		return
 	p5_ps_anim.play("p5_ps_seq")
 
 
@@ -71,6 +81,8 @@ func oracle_swing():
 ## 10.3
 # Strike 1 (3.7s)
 func strike_hit():
+	if not net_run.is_empty():
+		return
 	# Get valid light/dark targets (picks a random target on left and right side of the boss)
 	var shuffle_keys = party.keys()
 	shuffle_keys.shuffle()
@@ -118,6 +130,8 @@ func cast_paths():
 ## 12.4
 # Echo 1 Hit
 func echo_hit():
+	if not net_run.is_empty():
+		return
 	ground_aoe_controller.spawn_line(Vector2(0, 0), STRIKE_WIDTH, STRIKE_LENGTH, dark_tar_pos,
 		ECHO_LIFETIME, DARK_COLOR, [0, 0, "Path of Darkness (Echo)"])
 	ground_aoe_controller.spawn_line(Vector2(0, 0), STRIKE_WIDTH, STRIKE_LENGTH, light_tar_pos,

@@ -102,6 +102,9 @@ var rewind_positions: Dictionary
 var rewind_ground_markers: Array
 var valid_targets: Array
 var selected_strat: int
+# The AnoMech host's rolls while this run is theirs (scripts/anomech): its lasers are drawn as the
+# host fires them, and its rewind moves the player.
+var net_state: Dictionary
 
 
 func start_sequence(new_party: Dictionary) -> void:
@@ -111,6 +114,16 @@ func start_sequence(new_party: Dictionary) -> void:
 	instantiate_party(new_party)
 	on_toggle_bots_visible()
 	hide_bots_button.toggle_bots_visible.connect(on_toggle_bots_visible)
+	var net_run: Dictionary = AnoMechNet.take_run(AnoMechRelativity.MESSAGE)
+	if not net_run.is_empty():
+		net_state = AnoMechRelativity.apply(self, net_run["message"])
+	if not net_state.is_empty():
+		AnoMechActions.attach(self, AnoMechRelativity.action_shapes())
+		AnoMechTimeline.play(ult_relativity_anim, AnoMechRelativity.ANIMATION, AnoMechRelativity.CUES)
+		return
+	# Seated in an AnoMech session: the host starts the run.
+	if AnoMechNet.holds_seat():
+		return
 	ult_relativity_anim.play("ult_relativity")
 
 
@@ -256,6 +269,8 @@ func rewind_snapshot(rewind_keys: Array) -> void:
 		new_marker.global_position = pos
 		rewind_ground_markers.append(new_marker)
 	# Start hourglass lasers
+	if not net_state.is_empty():
+		return
 	for hg_key in active_hg_keys:
 		hourglasses[hg_key].fire_laser(valid_targets, hourglass_rotations[hg_key])
 
@@ -390,7 +405,7 @@ func move_third_bait() -> void:
 # Move 3rd baits in.
 func move_final() -> void:
 	# Start hourglass lasers
-	for hg_key in active_hg_keys:
+	for hg_key in (active_hg_keys if net_state.is_empty() else []):
 		hourglasses[hg_key].fire_laser(valid_targets, hourglass_rotations[hg_key])
 	# Move to pre-slide positions
 	move_party_ur_rotated(UltRelativityPcPos.pre_slide)
@@ -418,6 +433,9 @@ func stun_players() -> void:
 ## 53.4
 # Slide players to rewind positions
 func slide_players() -> void:
+	# The host rewinds everyone: its bots' packets and its carry of the player.
+	if not net_state.is_empty():
+		return
 	for key in party_keys_ur:
 		get_ur_player(key).slide(rewind_positions[key], SLIDE_TIME)
 
@@ -483,6 +501,8 @@ func play_flip_anim() -> void:
 # Shell Crusher hit (8 player shared)
 func shell_crusher_hit() -> void:
 	var rand_key = party.keys().pick_random()
+	if party.has(net_state.get("shell_crusher_target", "")):
+		rand_key = net_state["shell_crusher_target"]
 	ground_aoe_controller.spawn_circle(v2(party[rand_key].global_position),
 		SHELL_RADIUS, SHELL_LIFETIME, SHELL_COLOR, [8, 8, "Shell Crusher (Party Stack)"])
 	

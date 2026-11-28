@@ -31,14 +31,27 @@ static func party_role(key: String) -> int:
 	return ROLE_KEYS.find(key)
 
 
-# A role as a dictionary key or value: System.Text.Json writes enum keys by name.
-static func parse_role(value: Variant) -> int:
+# A game packet's actor as a seat: 1-8 are the seats, 9 the receiving client's own.
+const SELF_ACTOR := FIRST_SEAT_ACTOR + 8
+
+
+static func actor_key(actor: int, my_seat: String) -> String:
+	return my_seat if actor == SELF_ACTOR else role_key(actor - FIRST_SEAT_ACTOR)
+
+
+# An enum sent by name or by number.
+static func parse_enum(value: Variant, names: Array) -> int:
 	if value is String:
-		var by_name := ROLE_NAMES.find(value)
+		var by_name := names.find(value)
 		if by_name >= 0:
 			return by_name
 		return int(value) if value.is_valid_int() else -1
 	return int(value)
+
+
+# A role as a dictionary key or value: System.Text.Json writes enum keys by name.
+static func parse_role(value: Variant) -> int:
+	return parse_enum(value, ROLE_NAMES)
 
 
 # Players' poses (pose, rolesSnapshot) are scenario-local: relative to the arena's centre, as

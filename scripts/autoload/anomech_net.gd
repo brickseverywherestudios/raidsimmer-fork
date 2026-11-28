@@ -13,6 +13,11 @@ signal run_started(clock: Dictionary)
 signal run_ended(returned_to_inn: bool, reason: String)
 signal seat_killed(role_key: String, cause: String)
 signal message_received(type: String, message: Dictionary)
+# A cast or effect the host's packets show: kind "cast" or "effect", where its caster stood and
+# faced (FRU-Sim space), its targets as seats, and the packet itself.
+signal host_action(kind: String, action_id: int, position: Vector3, facing: Vector3, targets: Array, packet: Dictionary)
+# The host moved this client's own character: kind "carry" or "teleport", to `position` (FRU-Sim space).
+signal forced_move(kind: String, position: Vector3)
 
 enum State { OFFLINE, CONNECTING, GREETING, JOINED }
 
@@ -405,6 +410,9 @@ func _dispatch(type: String, m: Dictionary) -> void:
 			_on_roles(m.get("Roles", []))
 		"packets":
 			_on_packets(m.get("Packets", []))
+		"carry", "teleport":
+			if running and AnoMechWire.role_key(AnoMechWire.parse_role(m.get("Role", -1))) == my_seat():
+				forced_move.emit(type, AnoMechWire.local_to_sim(Vector3(float(m.get("X", 0)), 0, float(m.get("Z", 0)))))
 		"killed":
 			seat_killed.emit(AnoMechWire.role_key(AnoMechWire.parse_role(m.get("Role", -1))), String(m.get("Cause", "")))
 		"kick":
@@ -459,6 +467,8 @@ func _on_roles(roles: Array) -> void:
 func _on_packets(packets: Array) -> void:
 	var now := _now_ms()
 	for p in packets:
+		if p is Dictionary and p.get("k", "") in ["cast", "effect"]:
+			_on_action(p)
 		if not (p is Dictionary) or p.get("k", "") not in ["move", "setPos"]:
 			continue
 		var actor := int(p.get("Actor", 0))
@@ -476,6 +486,19 @@ func _on_packets(packets: Array) -> void:
 			"facing": AnoMechWire.facing_to_sim(float(p.get("Rotation", 0))),
 			"jumping": false, "at": now, "player": false,
 		}
+
+
+func _on_action(p: Dictionary) -> void:
+	var targets := []
+	if p.get("k") == "cast":
+		targets.append(AnoMechWire.actor_key(int(p.get("Target", 0)), my_seat()))
+	elif p.get("Targets") is Array:
+		for t in p["Targets"]:
+			if t is Dictionary:
+				targets.append(AnoMechWire.actor_key(int(t.get("Target", 0)), my_seat()))
+	host_action.emit(p["k"], int(p.get("ActionId", 0)),
+		AnoMechWire.to_sim(Vector3(float(p.get("X", 0)), 0, float(p.get("Z", 0)))),
+		AnoMechWire.facing_to_sim(float(p.get("Rotation", 0))), targets, p)
 
 
 # ---- This client's pose ----------------------------------------------------------
@@ -511,6 +534,8 @@ func _tick_pose(delta: float) -> void:
 # A host run FRU-Sim can play, by the rolls message that follows its start.
 const RUNS := {
 	AnoMechFulgentBlade.MESSAGE: {"scene": AnoMechFulgentBlade.SCENE, "p5_sequence": AnoMechFulgentBlade.P5_SEQUENCE},
+	AnoMechRelativity.MESSAGE: {"scene": AnoMechRelativity.SCENE},
+	AnoMechParadise.MESSAGE: {"scene": AnoMechParadise.SCENE, "p5_sequence": AnoMechParadise.P5_SEQUENCE},
 }
 # How long a finished run stays on screen before the arena goes back to waiting.
 const RUN_END_LINGER := 2.0
@@ -542,18 +567,25 @@ func take_run(type: String) -> Dictionary:
 	return _pending_run
 
 
-## Plays `animation` so that its 0 falls at host clock `offset`.
+## The host's current run if it is `type`, taken or not: its rolls message, or {}. For the later
+## parts of a run that FRU-Sim plays as several sequences.
+func active_run(type: String) -> Dictionary:
+	if not running or _pending_run.get("type", "") != type:
+		return {}
+	return _pending_run["message"]
+
+
+## Plays `animation` so that its 0 falls at host clock `offset`; started late, it skips ahead.
 func play_on_host_clock(player: AnimationPlayer, animation: String, offset: float) -> void:
 	var at := host_clock() - offset
-	if is_nan(at):
-		player.play(animation)
-		return
-	if at < 0.0:
+	if not is_nan(at) and at < 0.0:
 		await get_tree().create_timer(-at).timeout
-		player.play(animation)
-	else:
-		push_warning("[AnoMech] Started %.2fs behind the host." % at)
-		player.play(animation)
+		at = host_clock() - offset
+	player.play(animation)
+	if not is_nan(at) and at > 0.0:
+		if at > 0.25:
+			push_warning("[AnoMech] Started %.2fs behind the host." % at)
+		player.seek(at, true)
 
 
 func _on_run_rolls(type: String, m: Dictionary) -> void:

@@ -9,7 +9,7 @@
 extends Node
 
 const FIRST_CASTS := [40307, 40118]            # Path of Light / Darkness, first (cast)
-const REST_HITS := {40308: 0.63, 40309: 0.62}  # Path of Light / Darkness, rest: damage delay
+const REST_HITS := [40308, 40309]             # Path of Light / Darkness, rest: decided as they go out
 const AKH_MORN := {40311: "left", 40312: "right"}
 const FRU_START_EXALINES := 4.0                # p5_fb_seq: start_exalines
 const TIME_TOLERANCE := 0.1
@@ -87,8 +87,8 @@ func _on_message(type: String, m: Dictionary) -> void:
 					cast_times.append(float(p["CastTime"]))
 					host_hits.append({"at": now + float(p["CastTime"]), "pos": pos, "facing": float(p["Rotation"])})
 			"effect":
-				if REST_HITS.has(id):
-					host_hits.append({"at": now + REST_HITS[id], "pos": pos, "facing": float(p["Rotation"])})
+				if id in REST_HITS:
+					host_hits.append({"at": now, "pos": pos, "facing": float(p["Rotation"])})
 				elif AKH_MORN.has(id) and p.get("Targets") is Array and not p["Targets"].is_empty():
 					var actor := int(p["Targets"][0]["Target"])
 					akh_morn[AKH_MORN[id]] = AnoMechNet.my_seat() if actor == AnoMechWire.FIRST_SEAT_ACTOR + 8 \

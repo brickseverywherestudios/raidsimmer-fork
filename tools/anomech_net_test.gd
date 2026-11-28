@@ -27,6 +27,7 @@ func _ready() -> void:
 	if code == "" and args.has("test-code-file"):
 		code = FileAccess.get_file_as_string(args["test-code-file"]).strip_edges()
 	AnoMechNet.debug_log = true
+	AnoMechNet.load_run_scenes = false
 	AnoMechNet.pose_provider = _pose
 	AnoMechNet.run_entered.connect(func(): stats["entered"] += 1)
 	AnoMechNet.run_started.connect(func(_clock): stats["runs_started"] += 1)

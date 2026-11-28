@@ -28,6 +28,8 @@ var party: Dictionary  # Standard role keys (m1, r1, etc.)
 var hide_bots := false
 var exawave_variables: Dictionary
 var boss_angle: float
+# The AnoMech host's rolls while this run is theirs (scripts/anomech).
+var net_rolls: Dictionary
 #var bots_hideable := false
 #var current_seq_index: int
 
@@ -38,6 +40,15 @@ func start_sequence(new_party: Dictionary) -> void:
 	hide_bots_check_button.disabled = false
 	hide_bots_check_button.toggle_bots_visible.connect(on_toggle_bots_visible)
 	on_toggle_bots_visible()
+	var net_run: Dictionary = AnoMechNet.take_run(AnoMechFulgentBlade.MESSAGE)
+	if not net_run.is_empty():
+		net_rolls = net_run["message"]
+		AnoMechFulgentBlade.apply(exawave_controller, net_rolls)
+		AnoMechNet.play_on_host_clock(p5_anim, "p5_fb_seq", AnoMechFulgentBlade.offset())
+		return
+	# Seated in an AnoMech session: the host starts the run.
+	if AnoMechNet.holds_seat():
+		return
 	p5_anim.play("p5_fb_seq")
 
 
@@ -96,6 +107,9 @@ func move_am():
 ## 28.5
 # Akh Morn hit
 func akh_morn_hit():
+	if not net_rolls.is_empty():
+		net_akh_morn_hit()
+		return
 	# Get valid light/dark targets (picks a random target on left and right side of the boss)
 	var shuffle_keys = party.keys()
 	shuffle_keys.shuffle()
@@ -128,6 +142,9 @@ func akh_morn_hit():
 # Play Paradise Regained Sequence
 # Reset boss facing to North (optional in practice, but keeps starting point consistent across pulls)
 func play_pr_seq():
+	# The host's Fulgent Blade ends with Akh Morn.
+	if not net_rolls.is_empty():
+		return
 	var tween = get_tree().create_tween()
 	tween.tween_property(oracle_boss, "rotation", Vector3(0, 0, 0), 0.6)
 	encounter_controller.play_sequence_by_index(1)
@@ -148,3 +165,14 @@ func v2(vec3: Vector3) -> Vector2:
 
 func v3(vec2: Vector2) -> Vector3:
 	return Vector3(vec2.x, 0, vec2.y)
+
+
+# Akh Morn on the host's targets and times, coloured by the side of the boss each stands on.
+func net_akh_morn_hit():
+	await AnoMechNet.until_host_clock(AnoMechFulgentBlade.ANOMECH_AKH_MORN_PICK)
+	var targets := AnoMechFulgentBlade.akh_morn_targets(party, net_rolls)
+	await AnoMechNet.until_host_clock(AnoMechFulgentBlade.ANOMECH_AKH_MORN_HIT)
+	for key in targets:
+		var dark: bool = v2(party[key].global_position).rotated(-1 * boss_angle).y > 0
+		ground_aoe_controller.spawn_circle(v2(party[key].global_position), AKH_MORN_RADIUS, AKH_MORN_LIFETIME,
+			AKH_MORN_DARK_COLOR if dark else AKH_MORN_LIGHT_COLOR, [4, 4, "Akh Morn"])

@@ -373,6 +373,7 @@ func _dispatch(type: String, m: Dictionary) -> void:
 				_ask_gap()
 			if running and m.get("Clock") is Dictionary:
 				run_clock = m["Clock"]
+				_run_clock_ms = _now_ms()
 		"lobby":
 			_on_lobby(m)
 		"startCheck":
@@ -389,6 +390,8 @@ func _dispatch(type: String, m: Dictionary) -> void:
 		"start":
 			running = true
 			run_clock = m.get("Clock", {}) if m.get("Clock") is Dictionary else {}
+			_run_clock_ms = _now_ms()
+			_pending_run = {}
 			run_started.emit(run_clock)
 		"end":
 			running = false
@@ -397,6 +400,7 @@ func _dispatch(type: String, m: Dictionary) -> void:
 				entered = false
 				seat_poses.clear()
 			run_ended.emit(returned, String(m.get("Reason", "")) if m.get("Reason") != null else "")
+			_on_run_ended()
 		"rolesSnapshot":
 			_on_roles(m.get("Roles", []))
 		"packets":
@@ -407,6 +411,9 @@ func _dispatch(type: String, m: Dictionary) -> void:
 			if String(m.get("PeerId", "")).to_lower() == my_peer_id:
 				leave()
 				_set_status("Removed from the session by the host.")
+		_:
+			if RUNS.has(type):
+				_on_run_rolls(type, m)
 
 
 func _on_lobby(m: Dictionary) -> void:
@@ -497,3 +504,86 @@ func _tick_pose(delta: float) -> void:
 	_last_pose = message
 	_last_pose_ms = _now_ms()
 	_transmit(message)
+
+
+# ---- The host's runs -------------------------------------------------------------
+
+# A host run FRU-Sim can play, by the rolls message that follows its start.
+const RUNS := {
+	AnoMechFulgentBlade.MESSAGE: {"scene": AnoMechFulgentBlade.SCENE, "p5_sequence": AnoMechFulgentBlade.P5_SEQUENCE},
+}
+# How long a finished run stays on screen before the arena goes back to waiting.
+const RUN_END_LINGER := 2.0
+
+# Off in headless tests, which have no arena scenes to load.
+var load_run_scenes := true
+var _run_clock_ms := 0
+var _pending_run := {}
+var _run_scene := ""
+
+
+func holds_seat() -> bool:
+	return is_joined() and my_seat() != ""
+
+
+## The host's run clock now, or NAN outside a run. Its Clock already includes the host's frame.
+func host_clock() -> float:
+	if not running or not run_clock.has("EventClock"):
+		return NAN
+	return float(run_clock["EventClock"]) + float(run_clock.get("FrameSeconds", 0.0)) \
+		+ (_now_ms() - _run_clock_ms) / 1000.0
+
+
+## The host's current run if it is `type` and nobody has taken it yet: {type, message}.
+func take_run(type: String) -> Dictionary:
+	if _pending_run.get("type", "") != type or _pending_run.get("taken", false):
+		return {}
+	_pending_run["taken"] = true
+	return _pending_run
+
+
+## Plays `animation` so that its 0 falls at host clock `offset`.
+func play_on_host_clock(player: AnimationPlayer, animation: String, offset: float) -> void:
+	var at := host_clock() - offset
+	if is_nan(at):
+		player.play(animation)
+		return
+	if at < 0.0:
+		await get_tree().create_timer(-at).timeout
+		player.play(animation)
+	else:
+		push_warning("[AnoMech] Started %.2fs behind the host." % at)
+		player.play(animation)
+
+
+func _on_run_rolls(type: String, m: Dictionary) -> void:
+	if not running or my_seat() == "":
+		return
+	var run: Dictionary = RUNS[type]
+	_pending_run = {"type": type, "message": m}
+	_run_scene = run["scene"]
+	_set_status("Host started %s" % type.trim_prefix("fru").trim_suffix("AiReplayState"))
+	if run.has("p5_sequence"):
+		Global.p5_selected_seq = run["p5_sequence"]
+	var seat_index := AnoMechWire.party_role(my_seat())
+	Global.selected_role_index = seat_index
+	if SavedVariables.save_data.has("settings"):
+		SavedVariables.save_data["settings"]["player_role"] = seat_index
+	if load_run_scenes and ResourceLoader.exists(_run_scene):
+		get_tree().change_scene_to_file(_run_scene)
+
+
+func _on_run_ended() -> void:
+	if _run_scene == "" or get_tree().current_scene == null \
+			or get_tree().current_scene.scene_file_path != _run_scene:
+		return
+	var scene := get_tree().current_scene
+	await get_tree().create_timer(RUN_END_LINGER).timeout
+	if not running and get_tree().current_scene == scene:
+		get_tree().reload_current_scene()
+
+
+## Waits until the host's run clock reaches `at`, or its run ends.
+func until_host_clock(at: float) -> void:
+	while running and host_clock() < at:
+		await get_tree().process_frame

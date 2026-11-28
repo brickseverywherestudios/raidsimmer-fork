@@ -16,9 +16,8 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
 
 ## Next
 
-- [ ] **Keep the test tools.** The driver that runs the test host and a check together
-      (`run_fb.sh`) and the window capture (`capture_window.ps1`) live only in the session's
-      scratch folder, which can be cleared. Move them into `tools/`.
+- [x] **Keep the test tools.** The driver that runs the test host and a check together and the
+      window capture are in `tools/` (`anomech_host_check.sh`, `anomech_capture_window.ps1`).
 - [ ] **Play every mechanic in the game** against the test host, as Ultimate Relativity was:
       Light Rampant, Apocalypse, Darklit Dragonsong, Crystallize Time, Fulgent Blade, Paradise
       Regained and Polarizing Strikes. Look for drawing, timing and layout problems that headless

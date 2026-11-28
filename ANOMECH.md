@@ -179,6 +179,17 @@ also expects each of the host's deaths on the fail list.
 
 To play against the test host, run the game itself with the `--anomech-*` arguments above.
 
+`tools/anomech_host_check.sh SEED PORT CHECK SECONDS` starts a test host on its own port and runs
+one check against it (several can run at once on different ports); its header lists the settings,
+such as `SCENARIO`, `MORTAL`, `GODOT` and `MEKFORK`. For example:
+
+```
+GODOT=<Godot 4.7 console exe> SCENARIO=FruP3UltimateRelativityScenario tools/anomech_host_check.sh 77 7894 anomech_ur_test 66
+```
+
+`tools/anomech_capture_window.ps1 -OutDir <folder>` saves the game's window every few seconds
+while it runs, to look at a windowed run afterwards.
+
 `tools/anomech_fb_test.tscn` (same arguments; the host must be running Fulgent Blade) plays
 FRU-Sim's real ExawaveController on the host's rolls and clock, and holds every exaline hit it fires
 against the host's own strip hits from its packets: same strip within 0.15 yalms, same time within

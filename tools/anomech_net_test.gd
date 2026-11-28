@@ -1,0 +1,123 @@
+# This file is released under "GNU General Public License 3.0".
+# Please see the LICENSE file that should have been included as part of this package.
+
+## Headless check of AnoMechNet against a live AnoMech host. Walks a circle in its seat and exits
+## 0 once it has been seated, entered a run and seen the host's seats move.
+##   godot --headless --path . res://tools/anomech_net_test.tscn -- --test-relay=ws://127.0.0.1:7891
+##       --test-code=ABC234 [--test-seat=r2] [--test-seconds=40]
+extends Node
+
+var seconds := 40.0
+var elapsed := 0.0
+var stats := {
+	"joined": false, "seat": "", "entered": 0, "runs_started": 0, "runs_ended": 0, "kills": [],
+	"player_seat_updates": 0, "bot_seat_updates": 0, "types": {},
+}
+var samples := {}
+var last_seen := {}
+
+
+func _ready() -> void:
+	var args := {}
+	for arg in OS.get_cmdline_user_args():
+		var pair: PackedStringArray = arg.trim_prefix("--").split("=", true, 1)
+		args[pair[0]] = pair[1] if pair.size() > 1 else ""
+	seconds = float(args.get("test-seconds", "40"))
+	var code: String = args.get("test-code", "")
+	if code == "" and args.has("test-code-file"):
+		code = FileAccess.get_file_as_string(args["test-code-file"]).strip_edges()
+	AnoMechNet.debug_log = true
+	AnoMechNet.pose_provider = _pose
+	AnoMechNet.run_entered.connect(func(): stats["entered"] += 1)
+	AnoMechNet.run_started.connect(func(_clock): stats["runs_started"] += 1)
+	AnoMechNet.run_ended.connect(func(_inn, _reason): stats["runs_ended"] += 1)
+	AnoMechNet.seat_killed.connect(func(key, cause): stats["kills"].append("%s: %s" % [key, cause]))
+	AnoMechNet.message_received.connect(func(type, _m): stats["types"][type] = stats["types"].get(type, 0) + 1)
+	var seat: String = args.get("test-seat", "r2")
+	if args.has("test-arena"):
+		_build_arena(seat)
+	AnoMechNet.join(args.get("test-relay", "ws://127.0.0.1:7891"), code, "FRU-Sim test", seat)
+
+
+# --test-arena: FRU-Sim's character layer with stand-ins, so AnoMechPartySync attaches and moves
+# them; the player stand-in walks the circle and party sync reports it.
+var arena_player: CharacterBody3D
+var arena_checks := {"placed": 0, "off": 0}
+
+
+func _build_arena(seat: String) -> void:
+	var stub: GDScript = load("res://tools/anomech_stub_character.gd")
+	var layer := Node3D.new()
+	layer.add_to_group("characters_layer")
+	add_child(layer)
+	for key in AnoMechWire.ROLE_KEYS:
+		var character: CharacterBody3D = stub.new()
+		character.setup(key, key == seat)
+		layer.add_child(character)
+		if key == seat:
+			arena_player = character
+
+
+func _walk_arena_player() -> void:
+	var pose := _pose()
+	arena_player.global_position = pose["position"]
+	arena_player.velocity = pose["velocity"]
+	arena_player.model.look_at(arena_player.global_position + pose["facing"] * 10.0)
+
+
+func _check_arena() -> void:
+	var now := Time.get_ticks_msec()
+	for character in get_tree().get_first_node_in_group("characters_layer").get_children():
+		var pose: Dictionary = AnoMechNet.seat_poses.get(character.get_role(), {})
+		if character == arena_player or pose.is_empty() or now - int(pose["at"]) > 200:
+			continue
+		var expected: Vector3 = pose["position"]
+		var off := Vector2(character.global_position.x - expected.x, character.global_position.z - expected.z).length()
+		arena_checks["placed" if off < 0.6 + pose["velocity"].length() * 0.3 else "off"] += 1
+
+
+# A slow circle around the middle, 8 yalms out.
+func _pose() -> Dictionary:
+	var radius := 8.0 * AnoMechWire.SCALE
+	var angle := elapsed * 0.5
+	var position := Vector3(cos(angle), 0, sin(angle)) * radius
+	var velocity := Vector3(-sin(angle), 0, cos(angle)) * radius * 0.5
+	return {"position": position, "facing": velocity.normalized(), "velocity": velocity, "jumping": false}
+
+
+func _process(delta: float) -> void:
+	elapsed += delta
+	if arena_player != null:
+		_walk_arena_player()
+		if AnoMechNet.entered:
+			_check_arena()
+	stats["joined"] = stats["joined"] or AnoMechNet.is_joined()
+	if AnoMechNet.my_seat() != "":
+		stats["seat"] = AnoMechNet.my_seat()
+	for key in AnoMechNet.seat_poses:
+		var pose: Dictionary = AnoMechNet.seat_poses[key]
+		if last_seen.get(key, -1) == pose["at"]:
+			continue
+		last_seen[key] = pose["at"]
+		stats["player_seat_updates" if pose["player"] else "bot_seat_updates"] += 1
+		if not samples.has(key) or randf() < 0.02:
+			samples[key] = "%s %s" % ["player" if pose["player"] else "bot", AnoMechWire.to_world(pose["position"])]
+	if elapsed >= seconds:
+		_finish()
+
+
+func _finish() -> void:
+	set_process(false)
+	AnoMechNet.leave()
+	print("[test] stats ", JSON.stringify(stats))
+	for key in samples:
+		print("[test] seat %s last seen at %s (FFXIV coords)" % [key, samples[key]])
+	var ok: bool = stats["joined"] and stats["seat"] != "" and stats["entered"] > 0 and stats["runs_started"] > 0 \
+		and stats["player_seat_updates"] > 0 and stats["bot_seat_updates"] > 0
+	if arena_player != null:
+		var sync := get_node_or_null("AnoMechPartySync")
+		print("[test] arena: party sync attached=%s, seats placed %d, off %d" % [sync != null, arena_checks["placed"], arena_checks["off"]])
+		ok = ok and sync != null and arena_checks["placed"] > 100 and arena_checks["off"] * 20 < arena_checks["placed"]
+	print("[test] ", "PASS" if ok else "FAIL")
+	await get_tree().create_timer(0.3).timeout
+	get_tree().quit(0 if ok else 1)

@@ -26,6 +26,7 @@ Global="*res://scripts/autoload/global.gd"
 SavedVariables="*res://scripts/autoload/saved_variables.gd"
 GameEvents="*res://scripts/autoload/game_events.gd"
 GlobalRes="*res://scripts/autoload/global_res.gd"
+AnoMechNet="*res://scripts/autoload/anomech_net.gd"
 
 [global_group]
 

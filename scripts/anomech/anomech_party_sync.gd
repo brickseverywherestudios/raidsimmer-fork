@@ -1,0 +1,73 @@
+# This file is released under "GNU General Public License 3.0".
+# Please see the LICENSE file that should have been included as part of this package.
+
+## Added to an arena scene by AnoMechNet while in a session: puts every other seat where the
+## AnoMech host has it (other players from their poses, the host's bots from its packets), and
+## hands AnoMechNet this client's own pose.
+class_name AnoMechPartySync
+extends Node
+
+# A seat not heard from for this long goes back to FRU-Sim's own bot.
+const STALE_MS := 1500
+# How far ahead of its last pose a seat is carried at its velocity.
+const MAX_EXTRAPOLATE := 0.25
+const RUNNING_SPEED := 0.5
+
+
+func _ready() -> void:
+	# After the bots' own _physics_process, so the host's position wins.
+	process_physics_priority = 100
+	AnoMechNet.pose_provider = _own_pose
+
+
+func _exit_tree() -> void:
+	if AnoMechNet.pose_provider == Callable(self, "_own_pose"):
+		AnoMechNet.pose_provider = Callable()
+
+
+func _own_pose() -> Dictionary:
+	var player := get_tree().get_first_node_in_group("player") as PlayableCharacter
+	if player == null or player.model == null:
+		return {}
+	var forward := -player.model.global_transform.basis.z
+	forward.y = 0
+	return {
+		"position": player.global_position,
+		"facing": forward.normalized() if forward.length() > 0.001 else Vector3.RIGHT,
+		"velocity": Vector3(player.velocity.x, 0, player.velocity.z),
+		"jumping": not player.is_on_floor(),
+	}
+
+
+func _physics_process(_delta: float) -> void:
+	if not AnoMechNet.is_joined() or not AnoMechNet.entered:
+		return
+	var layer := get_tree().get_first_node_in_group("characters_layer")
+	if layer == null:
+		return
+	var now := Time.get_ticks_msec()
+	for character in layer.get_children():
+		if not (character is PlayableCharacter) or character.is_player():
+			continue
+		var pose: Dictionary = AnoMechNet.seat_poses.get(character.get_role(), {})
+		if pose.is_empty() or now - int(pose["at"]) > STALE_MS:
+			continue
+		var age := minf((now - int(pose["at"])) / 1000.0, MAX_EXTRAPOLATE)
+		_place(character, pose["position"] + pose["velocity"] * age, pose)
+
+
+func _place(character: PlayableCharacter, target: Vector3, pose: Dictionary) -> void:
+	character.global_position = Vector3(target.x, 0.0, target.z)
+	character.velocity = Vector3.ZERO
+	character.at_target = true
+	if character.model == null:
+		return
+	var facing: Vector3 = pose["facing"]
+	character.model.look_at(character.global_position + facing * 10.0)
+	character.model.scale = Vector3.ONE * character.model_scale
+	var moving: bool = pose["velocity"].length() > RUNNING_SPEED
+	if character.xiv_model:
+		character.anim_tree.set("parameters/conditions/running", moving)
+		character.anim_tree.set("parameters/conditions/idle", not moving)
+	else:
+		character.anim_tree.set("parameters/IWR/blend_position", Vector2(0, -1) if moving else Vector2.ZERO)

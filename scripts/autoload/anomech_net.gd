@@ -1,0 +1,499 @@
+# This file is released under "GNU General Public License 3.0".
+# Please see the LICENSE file that should have been included as part of this package.
+
+## Joins an AnoMech multiplayer session as a peer in one seat: the AnoMech host stays in charge
+## of the fight, and this client sends its player's pose and shows the other seats where the host
+## has them. Mirrors the peer side of AnoMech/Multiplayer (MultiplayerManager, SessionStream).
+extends Node
+
+signal status_changed(text: String)
+signal lobby_changed()
+signal run_entered()
+signal run_started(clock: Dictionary)
+signal run_ended(returned_to_inn: bool, reason: String)
+signal seat_killed(role_key: String, cause: String)
+signal message_received(type: String, message: Dictionary)
+
+enum State { OFFLINE, CONNECTING, GREETING, JOINED }
+
+const CLIENT_VERSION := "fru-sim-anomech-0.1"
+# A peer can't vouch for AnoMech's build checksum; "unknown" is what the host lets through.
+const CHECKSUM := "unknown"
+const POSE_INTERVAL := 1.0 / 30.0
+const POSE_REFRESH := 1.0
+const GAP_RETRY_MS := 1000
+const MAX_LOGGED := 5000
+const SECRET_SECTION := "anomech"
+
+var state := State.OFFLINE
+var relay_url := ""
+var session_code := ""
+var display_name := "FRU-Sim player"
+var wanted_seat := ""
+var my_peer_id := ""
+var host_id := ""
+var capabilities: Array = []
+var status_text := "Not connected"
+
+# The lobby as the host last sent it.
+var claimed_by := {}      # role key -> peer id
+var names := {}           # peer id -> display name
+var scenario_index := -1
+var selected_ai := -1
+var started := false
+
+var entered := false
+var running := false
+var run_clock := {}
+
+# Where the host has each seat: role key -> {position, velocity, facing, jumping, at}, all in
+# FRU-Sim space. Players' seats come from roles snapshots, bots' from the host's move packets.
+var seat_poses := {}
+
+# Returns {position: Vector3, facing: Vector3, velocity: Vector3, jumping: bool} for this client's
+# player in FRU-Sim space, or {} when there's nobody to send.
+var pose_provider: Callable
+
+var _socket: WebSocketPeer
+var _last_socket_state := WebSocketPeer.STATE_CLOSED
+var _epoch := 0
+var _sent := 0
+var _log: Array = []      # [seq, message] this client numbered, until the host has them
+var _host_started := false
+var _host_received := 0
+var _gap_from := -1
+var _gap_asked_ms := -GAP_RETRY_MS
+var _pose_timer := 0.0
+var _last_pose := {}
+var _last_pose_ms := 0
+var _logged_types := {}
+var debug_log := false
+
+
+func _ready() -> void:
+	var args := _user_args()
+	debug_log = args.has("anomech-debug")
+	if DisplayServer.get_name() != "headless":
+		add_child(AnoMechPanel.new())
+	if args.has("anomech-code"):
+		join(args.get("anomech-relay", "wss://starchild.astral.net"), args["anomech-code"],
+			args.get("anomech-name", display_name), args.get("anomech-seat", ""))
+
+
+func _user_args() -> Dictionary:
+	var out := {}
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--"):
+			var pair: PackedStringArray = arg.substr(2).split("=", true, 1)
+			out[pair[0]] = pair[1] if pair.size() > 1 else ""
+	return out
+
+
+## seat: a FRU-Sim role key (t1..r2); empty takes the seat FRU-Sim's role select has chosen.
+func join(url: String, code: String, name: String, seat: String = "") -> void:
+	leave()
+	relay_url = url.strip_edges()
+	session_code = code.strip_edges().to_upper()
+	display_name = name.strip_edges().substr(0, 32) if name.strip_edges() != "" else display_name
+	wanted_seat = seat if seat in AnoMechWire.ROLE_KEYS else _selected_seat()
+	var secret := AnoMechWire.relay_credential(_install_secret(), relay_url)
+	_socket = WebSocketPeer.new()
+	_socket.inbound_buffer_size = 4 * 1024 * 1024
+	_socket.handshake_headers = PackedStringArray([
+		"X-AnoMech-Peer-Secret: " + secret,
+		"X-AnoMech-Protocol: %d" % AnoMechWire.PROTOCOL_VERSION,
+	])
+	var url_full := "%s/session/%s" % [AnoMechWire.socket_base(relay_url), session_code]
+	var err := _socket.connect_to_url(url_full)
+	if err != OK:
+		_set_status("Couldn't reach %s (error %d)" % [relay_url, err])
+		_socket = null
+		return
+	_epoch = (randi() << 20) ^ randi()
+	_epoch = absi(_epoch) % (1 << 50) + 1
+	_sent = 0
+	_log.clear()
+	_host_started = false
+	_host_received = 0
+	state = State.CONNECTING
+	_set_status("Connecting to %s..." % relay_url)
+
+
+func leave() -> void:
+	if _socket != null:
+		if state == State.JOINED and my_peer_id != "":
+			_send({"t": "sessionEnded", "PeerId": my_peer_id})
+		_socket.close(1000, "left")
+	_socket = null
+	state = State.OFFLINE
+	claimed_by.clear()
+	names.clear()
+	seat_poses.clear()
+	entered = false
+	running = false
+	started = false
+	_set_status("Not connected")
+
+
+func is_joined() -> bool:
+	return state == State.JOINED
+
+
+func my_seat() -> String:
+	for key in claimed_by:
+		if claimed_by[key] == my_peer_id:
+			return key
+	return ""
+
+
+func claim(seat: String) -> void:
+	wanted_seat = seat
+	if state == State.JOINED and seat in AnoMechWire.ROLE_KEYS:
+		_send({"t": "claim", "PeerId": my_peer_id, "Role": AnoMechWire.party_role(seat)})
+
+
+## The seats other players hold here: their poses replace FRU-Sim's bots.
+func remote_player_seats() -> Array:
+	var out := []
+	for key in claimed_by:
+		if claimed_by[key] != my_peer_id:
+			out.append(key)
+	return out
+
+
+func _selected_seat() -> String:
+	var index: int = Global.selected_role_index
+	return AnoMechWire.ROLE_KEYS[index] if index >= 0 and index < 8 else "m1"
+
+
+func _install_secret() -> String:
+	var config := ConfigFile.new()
+	var path := "user://anomech.cfg"
+	config.load(path)
+	var secret: String = config.get_value(SECRET_SECTION, "install_secret", "")
+	if secret.length() != 64:
+		secret = AnoMechWire.new_secret()
+		config.set_value(SECRET_SECTION, "install_secret", secret)
+		config.save(path)
+	return secret
+
+
+func _set_status(text: String) -> void:
+	status_text = text
+	print("[AnoMech] ", text)
+	status_changed.emit(text)
+
+
+func _now_ms() -> int:
+	return Time.get_ticks_msec()
+
+
+# ---- Socket -------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	if _socket == null:
+		return
+	_socket.poll()
+	var socket_state := _socket.get_ready_state()
+	if socket_state != _last_socket_state:
+		_last_socket_state = socket_state
+		if socket_state == WebSocketPeer.STATE_OPEN and state == State.CONNECTING:
+			state = State.GREETING
+			_set_status("Connected, waiting for the relay's greeting...")
+	if socket_state == WebSocketPeer.STATE_CLOSED:
+		var reason := _socket.get_close_reason()
+		_socket = null
+		var was := state
+		state = State.OFFLINE
+		entered = false
+		running = false
+		_set_status("Disconnected" + (": " + reason if reason != "" else "") if was != State.CONNECTING
+			else "Couldn't connect to %s%s" % [relay_url, ": " + reason if reason != "" else ""])
+		return
+	while _socket != null and _socket.get_available_packet_count() > 0:
+		var packet := _socket.get_packet()
+		if state == State.GREETING:
+			_on_greeting(packet.get_string_from_utf8())
+		else:
+			_on_frame(packet)
+	if state == State.JOINED:
+		_attach_party_sync()
+		_tick_pose(delta)
+
+
+var _synced_scene: Node
+
+
+# Each arena scene FRU-Sim loads gets its own: the party is rebuilt with the scene.
+func _attach_party_sync() -> void:
+	var scene := get_tree().current_scene
+	if scene == null or (is_instance_valid(_synced_scene) and scene == _synced_scene) \
+			or get_tree().get_first_node_in_group("characters_layer") == null:
+		return
+	_synced_scene = scene
+	# Loaded here, not named: it needs FRU-Sim's character classes, which only arena scenes bring.
+	var sync: Node = load("res://scripts/anomech/anomech_party_sync.gd").new()
+	sync.name = "AnoMechPartySync"
+	scene.add_child(sync)
+
+
+# The relay writes its own JSON camelCase; the plugin's messages are PascalCase.
+func _on_greeting(json: String) -> void:
+	var parsed = JSON.parse_string(json)
+	var greeting := {}
+	if parsed is Dictionary:
+		for key in parsed:
+			greeting[String(key).to_lower()] = parsed[key]
+	if int(greeting.get("relayversion", 0)) != AnoMechWire.PROTOCOL_VERSION or greeting.get("peerid") == null:
+		_set_status("This relay doesn't speak AnoMech protocol %d: %s" % [AnoMechWire.PROTOCOL_VERSION, json.substr(0, 200)])
+		leave()
+		return
+	capabilities = greeting.get("capabilities", [])
+	my_peer_id = String(greeting["peerid"]).to_lower()
+	state = State.JOINED
+	_set_status("Joined session %s, saying hello..." % session_code)
+	_send_hello()
+
+
+func _send_hello() -> void:
+	_send({
+		"t": "hello", "PeerId": my_peer_id, "DisplayName": display_name, "Version": CLIENT_VERSION,
+		"Checksum": CHECKSUM, "ClassJob": 0, "StreamEpoch": _epoch, "StreamSent": _sent,
+		"StreamReceived": _host_received if _host_started else -1, "DebugBot": false,
+	})
+
+
+func _on_frame(frame: PackedByteArray) -> void:
+	var envelope := AnoMechWire.open_envelope(frame)
+	if envelope.is_empty():
+		return
+	var message = JSON.parse_string(envelope["json"])
+	if not (message is Dictionary):
+		return
+	var type: String = message.get("t", "")
+	if type == "relayNotice":
+		_set_status("Relay: %s" % message.get("Text", message.get("Message", envelope["json"])))
+		return
+	if not envelope["from_host"]:
+		return
+	if debug_log and not _logged_types.has(type):
+		_logged_types[type] = true
+		print("[AnoMech] first %s: %s" % [type, envelope["json"].substr(0, 600)])
+	host_id = envelope["sender"]
+	var seq := int(message.get("Seq", 0))
+	if seq != 0 and not _take(seq):
+		return
+	_dispatch(type, message)
+	message_received.emit(type, message)
+
+
+# A numbered host message is taken only as the next one; a later one asks for the gap.
+func _take(seq: int) -> bool:
+	if not _host_started or seq <= _host_received:
+		return false
+	if seq == _host_received + 1:
+		_host_received = seq
+		return true
+	_ask_gap()
+	return false
+
+
+func _ask_gap() -> void:
+	var from := _host_received + 1
+	if from == _gap_from and _now_ms() - _gap_asked_ms < GAP_RETRY_MS:
+		return
+	_gap_from = from
+	_gap_asked_ms = _now_ms()
+	_transmit({"t": "streamGap", "PeerId": my_peer_id, "From": from})
+
+
+# Numbered and kept until the host has it, as SessionStream.Number does.
+func _send(message: Dictionary) -> void:
+	if message["t"] not in ["hello", "pose", "pong", "streamGap", "streamLost"]:
+		_sent += 1
+		message["Seq"] = _sent
+		message["Epoch"] = _epoch
+		_log.append([_sent, message])
+		if _log.size() > MAX_LOGGED:
+			_log.pop_front()
+	_transmit(message)
+
+
+func _transmit(message: Dictionary) -> void:
+	if _socket != null and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_socket.send_text(AnoMechWire.encode(message))
+
+
+func _acknowledge(through: int) -> void:
+	while not _log.is_empty() and _log[0][0] <= through:
+		_log.pop_front()
+
+
+func _resend(from: int) -> void:
+	if from > _sent:
+		return
+	if _log.is_empty() or _log[0][0] > from:
+		var next: int = _log[0][0] if not _log.is_empty() else _sent + 1
+		_transmit({"t": "streamLost", "PeerId": my_peer_id, "Next": next, "Epoch": _epoch})
+		return
+	for entry in _log:
+		if entry[0] >= from:
+			_transmit(entry[1])
+
+
+# ---- Messages -----------------------------------------------------------------
+
+func _dispatch(type: String, m: Dictionary) -> void:
+	match type:
+		"streamState":
+			if String(m.get("PeerId", "")).to_lower() != my_peer_id or int(m.get("StreamEpoch", 0)) != _epoch:
+				return
+			if not _host_started:
+				_host_started = true
+				_host_received = int(m.get("Sent", 0))
+			var received := int(m.get("Received", 0))
+			_acknowledge(received)
+			if received < _sent:
+				_resend(received + 1)
+		"streamGap":
+			if String(m.get("PeerId", "")).to_lower() == my_peer_id:
+				_resend(int(m.get("From", 0)))
+		"streamLost":
+			if String(m.get("PeerId", "")).to_lower() == my_peer_id:
+				_host_started = true
+				_host_received = maxi(_host_received, int(m.get("Next", 0)) - 1)
+		"ping":
+			_transmit({"t": "pong", "PeerId": my_peer_id, "SentAtMs": int(m.get("SentAtMs", 0)),
+				"StreamEpoch": _epoch, "StreamSent": _sent, "StreamReceived": _host_received if _host_started else -1})
+			for cursor in m.get("StreamReceived", []):
+				if cursor is Dictionary and String(cursor.get("PeerId", "")).to_lower() == my_peer_id \
+						and int(cursor.get("Epoch", 0)) == _epoch:
+					_acknowledge(int(cursor.get("Received", 0)))
+			if _host_started and int(m.get("StreamSent", 0)) > _host_received:
+				_ask_gap()
+			if running and m.get("Clock") is Dictionary:
+				run_clock = m["Clock"]
+		"lobby":
+			_on_lobby(m)
+		"startCheck":
+			var seated := my_seat() != ""
+			_send({"t": "startCheckResponse", "PeerId": my_peer_id, "Ready": seated,
+				"Reason": null if seated else "FRU-Sim isn't seated"})
+		"enter":
+			if my_seat() == "":
+				return
+			entered = true
+			seat_poses.clear()
+			_send({"t": "entered", "PeerId": my_peer_id})
+			run_entered.emit()
+		"start":
+			running = true
+			run_clock = m.get("Clock", {}) if m.get("Clock") is Dictionary else {}
+			run_started.emit(run_clock)
+		"end":
+			running = false
+			var returned: bool = m.get("ReturnedToInn", false)
+			if returned:
+				entered = false
+				seat_poses.clear()
+			run_ended.emit(returned, String(m.get("Reason", "")) if m.get("Reason") != null else "")
+		"rolesSnapshot":
+			_on_roles(m.get("Roles", []))
+		"packets":
+			_on_packets(m.get("Packets", []))
+		"killed":
+			seat_killed.emit(AnoMechWire.role_key(AnoMechWire.parse_role(m.get("Role", -1))), String(m.get("Cause", "")))
+		"kick":
+			if String(m.get("PeerId", "")).to_lower() == my_peer_id:
+				leave()
+				_set_status("Removed from the session by the host.")
+
+
+func _on_lobby(m: Dictionary) -> void:
+	host_id = String(m.get("HostId", host_id)).to_lower()
+	claimed_by.clear()
+	var claims: Dictionary = m.get("ClaimedBy", {})
+	for role in claims:
+		var key := AnoMechWire.role_key(AnoMechWire.parse_role(role))
+		if key != "":
+			claimed_by[key] = String(claims[role]).to_lower()
+	names = {}
+	var named: Dictionary = m.get("Names", {})
+	for id in named:
+		names[String(id).to_lower()] = named[id]
+	scenario_index = int(m.get("ScenarioIndex", -1))
+	selected_ai = int(m.get("SelectedAi", -1))
+	started = m.get("Started", false)
+	var seat := my_seat()
+	if seat == "" and wanted_seat != "" and not claimed_by.has(wanted_seat):
+		claim(wanted_seat)
+	_set_status("In session %s as %s%s" % [session_code, display_name,
+		(", seat " + Global.ROLE_NAMES.get(seat, seat)) if seat != "" else ", waiting for a seat"])
+	lobby_changed.emit()
+
+
+func _on_roles(roles: Array) -> void:
+	var now := _now_ms()
+	for r in roles:
+		if not (r is Dictionary):
+			continue
+		var key := AnoMechWire.role_key(AnoMechWire.parse_role(r.get("Role", -1)))
+		if key == "" or key == my_seat():
+			continue
+		seat_poses[key] = {
+			"position": AnoMechWire.local_to_sim(Vector3(r.get("X", 0), r.get("Y", 0), r.get("Z", 0))),
+			"velocity": AnoMechWire.velocity_to_sim(Vector3(r.get("VX", 0), 0, r.get("VZ", 0))),
+			"facing": AnoMechWire.facing_to_sim(float(r.get("Rotation", 0))),
+			"jumping": r.get("Jumping", false), "at": now, "player": true,
+		}
+
+
+# The host's bots go out as movement packets for their seat's actor.
+func _on_packets(packets: Array) -> void:
+	var now := _now_ms()
+	for p in packets:
+		if not (p is Dictionary) or p.get("k", "") not in ["move", "setPos"]:
+			continue
+		var actor := int(p.get("Actor", 0))
+		var key := AnoMechWire.role_key(actor - AnoMechWire.FIRST_SEAT_ACTOR)
+		if key == "" or key == my_seat() or claimed_by.has(key):
+			continue
+		var previous: Dictionary = seat_poses.get(key, {})
+		var position := AnoMechWire.to_sim(Vector3(p.get("X", 0), p.get("Y", 0), p.get("Z", 0)))
+		var velocity := Vector3.ZERO
+		if p.get("k") == "move" and not previous.is_empty() and now > int(previous["at"]):
+			velocity = (position - previous["position"]) / ((now - int(previous["at"])) / 1000.0)
+			velocity = velocity.limit_length(AnoMechWire.SCALE * 20.0)
+		seat_poses[key] = {
+			"position": position, "velocity": velocity,
+			"facing": AnoMechWire.facing_to_sim(float(p.get("Rotation", 0))),
+			"jumping": false, "at": now, "player": false,
+		}
+
+
+# ---- This client's pose ----------------------------------------------------------
+
+func _tick_pose(delta: float) -> void:
+	if my_seat() == "" or not pose_provider.is_valid():
+		return
+	_pose_timer += delta
+	if _pose_timer < POSE_INTERVAL:
+		return
+	_pose_timer = 0.0
+	var pose: Dictionary = pose_provider.call()
+	if pose.is_empty():
+		return
+	var local := AnoMechWire.sim_to_local(pose["position"])
+	var velocity := AnoMechWire.velocity_to_world(pose.get("velocity", Vector3.ZERO))
+	var message := {
+		"t": "pose", "PeerId": my_peer_id, "X": local.x, "Y": maxf(local.y, 0.0), "Z": local.z,
+		"Rotation": AnoMechWire.facing_to_world(pose["facing"]), "VX": velocity.x, "VZ": velocity.z,
+		"Jumping": pose.get("jumping", false),
+	}
+	var same := _last_pose.size() > 0 and is_equal_approx(_last_pose["X"], message["X"]) \
+		and is_equal_approx(_last_pose["Z"], message["Z"]) and is_equal_approx(_last_pose["Rotation"], message["Rotation"])
+	if same and _now_ms() - _last_pose_ms < int(POSE_REFRESH * 1000):
+		return
+	_last_pose = message
+	_last_pose_ms = _now_ms()
+	_transmit(message)

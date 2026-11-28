@@ -14,6 +14,7 @@ const AKH_MORN := {40311: "left", 40312: "right"}
 const FRU_START_EXALINES := 4.0                # p5_fb_seq: start_exalines
 const TIME_TOLERANCE := 0.1
 const PLACE_TOLERANCE := 0.15
+const PLAYER_SPOT := Vector3(-4, 0, 1) * AnoMechWire.SCALE
 
 var seconds := 50.0
 var elapsed := 0.0
@@ -48,7 +49,9 @@ func _ready() -> void:
 		add_child(stand_in)
 		party[key] = stand_in
 	AnoMechNet.load_run_scenes = false
-	AnoMechNet.pose_provider = func(): return {"position": Vector3.ZERO, "facing": Vector3.RIGHT, "velocity": Vector3.ZERO}
+	# Off the centre, where Akh Morn's bearing from Pandora has no direction to sort by.
+	party["r2"].global_position = PLAYER_SPOT
+	AnoMechNet.pose_provider = func(): return {"position": PLAYER_SPOT, "facing": Vector3.RIGHT, "velocity": Vector3.ZERO}
 	AnoMechNet.message_received.connect(_on_message)
 	AnoMechNet.join(args.get("test-relay", "ws://127.0.0.1:7891"), code, "FRU-Sim FB test", "r2")
 

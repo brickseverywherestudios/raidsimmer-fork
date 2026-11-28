@@ -22,6 +22,7 @@ config/icon="res://assets/common/alpha.png"
 
 [autoload]
 
+ArtPack="*res://scripts/autoload/art_pack.gd"
 Global="*res://scripts/autoload/global.gd"
 SavedVariables="*res://scripts/autoload/saved_variables.gd"
 GameEvents="*res://scripts/autoload/game_events.gd"

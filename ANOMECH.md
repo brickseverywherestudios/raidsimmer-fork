@@ -114,6 +114,25 @@ fru_sim.exe -- --anomech-relay=wss://starchild.astral.net --anomech-code=ABC234 
 
 Add `--anomech-debug` to print the first message of each type.
 
+## Running from source with a release's art
+
+This repository has no `assets/`; a release build's `.pck` has them. A release pack can't be
+loaded as it is (what it holds takes priority over files on disk, so its own scripts and scenes
+would replace these), so an art-only pack is built from it once, with the Godot the release was
+built with (1.8.0: Godot 4.7, which also runs this project):
+
+```
+godot --headless --path . res://tools/art_pack_build.tscn -- --release-pack=<fru-sim-1.8.0/fru-sim.pck>
+```
+
+That writes `fru-sim-art.pck` beside the release: its `assets/` and the imported files they load;
+pointers for art 1.8.0 moved (FRU's under `assets/fru/`); and the release's player models in
+place of the ones this source names, whose art 1.8.0 no longer has. Then run once with
+`--art-pack=<fru-sim-art.pck>` (or set `FRU_SIM_ART_PACK`); `scripts/autoload/art_pack.gd` loads it
+before anything else, and remembers it. Godot 4.4 and later add `.uid` files beside scripts;
+they're not part of this source. Still missing from 1.8.0: the boot splash (loaded before any
+script) and one Wind-up Ryne texture.
+
 ## Files
 
 - `scripts/anomech/anomech_wire.gd`: the relay's framing, identity, roles and the coordinate

@@ -10,7 +10,7 @@ extends Node
 ## Emitted for each hit drawn: action id, its shape, and where and which way (FRU-Sim space).
 signal drawn(action_id: int, shape: String, at: Vector2, toward: Vector2)
 
-## action id -> {shape: "line" | "cone" | "circle_on_target", width, length, angle (cone, degrees),
+## action id -> {shape: "line" | "cone" | "circle" (on its caster) | "circle_on_target", width, length, angle (cone, degrees),
 ## radius (circle), lifetime, color, fail: [min, max, name], fail_on_targets: the fail check names
 ## the host's targets, on_cast: drawn from its cast instead, with the fail check as its bar ends,
 ## when the host decides who it hits (its effect only goes out after)}.
@@ -59,6 +59,8 @@ func _on_host_action(kind: String, action_id: int, position: Vector3, facing: Ve
 				aoe.spawn_line(at, shape["width"], shape["length"], target, shape["lifetime"], shape["color"])
 			else:
 				aoe.spawn_line(at, shape["width"], shape["length"], target, shape["lifetime"], shape["color"], fail)
+		"circle":
+			aoe.spawn_circle(at, shape["radius"], shape["lifetime"], shape["color"], fail)
 		"cone":
 			aoe.spawn_cone(at, shape["angle"], shape["length"], at + toward * shape["length"],
 				shape["lifetime"], shape["color"], fail)

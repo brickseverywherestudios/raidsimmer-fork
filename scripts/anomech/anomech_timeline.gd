@@ -28,9 +28,24 @@ static func retime(source: Animation, cues: Dictionary, offset := 0.0) -> Animat
 		var at: float = call[0]
 		if cues.has(method) and n < cues[method].size():
 			at = maxf(float(cues[method][n]) - offset, 0.0)
+		# A key already there would be replaced: two calls the host makes at once go a moment apart.
+		while timed.track_find_key(call[1], at, Animation.FIND_MODE_APPROX) != -1:
+			at += 0.002
 		timed.track_insert_key(call[1], at, call[2])
 		timed.length = maxf(timed.length, at + 0.1)
 	return timed
+
+
+## A copy of `source` without its calls to `method`.
+static func without(source: Animation, method: String) -> Animation:
+	var out: Animation = source.duplicate(true)
+	for track in out.get_track_count():
+		if out.track_get_type(track) != Animation.TYPE_METHOD:
+			continue
+		for key in range(out.track_get_key_count(track) - 1, -1, -1):
+			if String(out.track_get_key_value(track, key).get("method", "")) == method:
+				out.track_remove_key(track, key)
+	return out
 
 
 ## Swaps `player`'s animation `name` for `animation`.

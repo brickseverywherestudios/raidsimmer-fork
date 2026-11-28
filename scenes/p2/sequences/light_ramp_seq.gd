@@ -81,6 +81,8 @@ var middle_tower: LRTower
 var n_orb_pattern: bool
 var halo_spread_pattern: bool
 var strat: Strat
+# The AnoMech host's rolls while this run is theirs (scripts/anomech).
+var net_state: Dictionary
 
 
 func start_sequence(new_party: Dictionary) -> void:
@@ -94,6 +96,15 @@ func start_sequence(new_party: Dictionary) -> void:
 		GameEvents.emit_variable_saved("settings", "p2_lr_strat", 0)
 		strat = Strat.NA
 	instantiate_party(new_party)
+	var net_run: Dictionary = AnoMechNet.take_run(AnoMechLightRampant.MESSAGE)
+	if not net_run.is_empty():
+		net_state = AnoMechLightRampant.apply(self, net_run["message"])
+	if not net_state.is_empty():
+		AnoMechTimeline.play(light_ramp_anim, AnoMechLightRampant.ANIMATION, AnoMechLightRampant.CUES)
+		return
+	# Seated in an AnoMech session: the host starts the run.
+	if AnoMechNet.holds_seat():
+		return
 	light_ramp_anim.play("light_ramp")
 
 
@@ -266,7 +277,8 @@ func move_post_tower() -> void:
 
 func first_orbs_spawn () -> void:
 	# Randomize orb patter
-	n_orb_pattern = randi() % 2 == 0
+	if net_state.is_empty():
+		n_orb_pattern = randi() % 2 == 0
 	if n_orb_pattern:
 		for orb: P2LargeOrb in n_orb_list:
 			orb.play_orb_spawn()
@@ -439,7 +451,8 @@ func move_middle_safe_spot() -> void:
 # Show halo orbs
 func show_halo_orbs() -> void:
 	# Randomize pattern (4=spread, 1=pairs)
-	halo_spread_pattern = randi() % 2 == 0
+	if net_state.is_empty():
+		halo_spread_pattern = randi() % 2 == 0
 	if halo_spread_pattern:
 		shiva.play_orb_anim(4)
 	else:
@@ -486,6 +499,8 @@ func spread_pairs_hit() -> void:
 	else:
 		# Coin flip for supports or dps being pair targets.
 		var keys = support_keys if randi() % 2 == 0 else dps_keys
+		if not net_state.is_empty():
+			keys = net_state["pair_keys"]
 		for key in keys:
 			ground_aoe_controller.spawn_circle(v2(party[key].global_position), PAIRS_AOE_RADIUS,
 				PAIRS_AOE_LIFETIME, PAIRS_AOE_COLOR, [2, 2, "Banish III Shared (Pairs AoE)"])

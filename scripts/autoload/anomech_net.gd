@@ -534,7 +534,11 @@ func _tick_pose(delta: float) -> void:
 # A host run FRU-Sim can play, by the rolls message that follows its start.
 const RUNS := {
 	AnoMechFulgentBlade.MESSAGE: {"scene": AnoMechFulgentBlade.SCENE, "p5_sequence": AnoMechFulgentBlade.P5_SEQUENCE},
+	AnoMechLightRampant.MESSAGE: {"scene": AnoMechLightRampant.SCENE},
 	AnoMechRelativity.MESSAGE: {"scene": AnoMechRelativity.SCENE},
+	AnoMechApocalypse.MESSAGE: {"scene": AnoMechApocalypse.SCENE},
+	AnoMechDarklit.MESSAGE: {"scene": AnoMechDarklit.SCENE},
+	AnoMechCrystallize.MESSAGE: {"scene": AnoMechCrystallize.SCENE},
 	AnoMechParadise.MESSAGE: {"scene": AnoMechParadise.SCENE, "p5_sequence": AnoMechParadise.P5_SEQUENCE},
 }
 # How long a finished run stays on screen before the arena goes back to waiting.

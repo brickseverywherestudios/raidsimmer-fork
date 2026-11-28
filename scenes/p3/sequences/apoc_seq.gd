@@ -101,6 +101,10 @@ var bait_tank_key: String
 var bait_rotation_dict: Dictionary
 var bait_rotation_offset: float
 var snap_jump_pos: Vector3
+# The AnoMech host's rolls while this run is theirs (scripts/anomech), and where its Darkest
+# Dance lands once it says.
+var net_state: Dictionary
+var net_landing := Vector3.INF
 
 
 func start_sequence(new_party: Dictionary) -> void:
@@ -120,8 +124,25 @@ func start_sequence(new_party: Dictionary) -> void:
 		# Fix invalid SavedVariables, defaults to Static.
 		GameEvents.emit_variable_saved("settings", "p3_sa_swap", 0)
 		apoc_spread = Spread.STATIC
+	var net_run: Dictionary = AnoMechNet.take_run(AnoMechApocalypse.MESSAGE)
+	if not net_run.is_empty():
+		net_state = AnoMechApocalypse.state(net_run["message"])
 	instantiate_party(new_party)
+	if not net_state.is_empty():
+		AnoMechApocalypse.apply(self, net_state)
+		AnoMechActions.attach(self, AnoMechApocalypse.action_shapes())
+		AnoMechNet.message_received.connect(_on_net_message)
+		AnoMechTimeline.play(apoc_anim, AnoMechApocalypse.ANIMATION, AnoMechApocalypse.CUES)
+		return
+	# Seated in an AnoMech session: the host starts the run.
+	if AnoMechNet.holds_seat():
+		return
 	apoc_anim.play("apoc")
+
+
+func _on_net_message(type: String, m: Dictionary) -> void:
+	if type == AnoMechApocalypse.LANDING_MESSAGE:
+		net_landing = AnoMechWire.local_to_sim(Vector3(float(m.get("X", 0)), 0, float(m.get("Z", 0))))
 
 
 ### START OF TIMELINE ###
@@ -273,6 +294,8 @@ func cast_anim_flip():
 # Spirit Taker hit
 func spirit_taker_hit():
 	var key = party.keys().pick_random()
+	if not net_state.is_empty():
+		key = net_state["spirit_target"]
 	ground_aoe_controller.spawn_circle(v2(get_char(key).global_position),
 		SPIRIT_RADIUS, SPIRIT_LIFETIME, SPIRIT_COLOR, [1, 1, "Spirit Taker (Spread)"])
 
@@ -425,6 +448,9 @@ func move_t2_out():
 ## 43.2
 # Snapshot Jump hit position
 func snapshot_jump():
+	# The host's jump is drawn as it casts it, on its own target.
+	if not net_state.is_empty():
+		return
 	jump_target = get_farthest_target()
 	snap_jump_pos = get_char(jump_target).global_position
 	jump_hit()
@@ -439,13 +465,20 @@ func start_jump():
 	# Get jump target, this is done during snapshot
 	# jump_target = get_farthest_target()
 	# Jump
-	var target_pos: Vector3 = get_char(jump_target).global_position
-	# We only want to jump to around the edge of the boss' hitbox.
-	# If target is not far enough away, don't move.
-	if target_pos.length() < JUMP_BUFFER:
-		target_pos = target_pos.normalized() * 0.001
+	var target_pos: Vector3
+	if not net_state.is_empty():
+		# Where the host's Oracle lands.
+		if net_landing == Vector3.INF:
+			return
+		target_pos = net_landing
 	else:
-		target_pos = target_pos.normalized() * (target_pos.length() - JUMP_BUFFER)
+		target_pos = get_char(jump_target).global_position
+		# We only want to jump to around the edge of the boss' hitbox.
+		# If target is not far enough away, don't move.
+		if target_pos.length() < JUMP_BUFFER:
+			target_pos = target_pos.normalized() * 0.001
+		else:
+			target_pos = target_pos.normalized() * (target_pos.length() - JUMP_BUFFER)
 	boss.look_at(target_pos)
 	boss.rotation.y += deg_to_rad(90.0)
 	var tween : Tween = get_tree().create_tween()
@@ -563,7 +596,10 @@ func party_setup() -> void:
 			var tmp = shuffle_list[match_index]
 			shuffle_list[match_index] = shuffle_list[low_prio_index]
 			shuffle_list[low_prio_index] = tmp
-	
+	# The AnoMech host deals Dark Water.
+	if not net_state.is_empty():
+		shuffle_list = net_state["water_order"].duplicate()
+
 	# Used to find players by debuff duration.
 	var dps_debuff_lists := {NONE: [], SHORT: [], MED: [], LONG: []}
 	var sup_debuff_lists := {NONE: [], SHORT: [], MED: [], LONG: []}

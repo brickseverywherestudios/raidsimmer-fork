@@ -144,6 +144,12 @@ var ns_kb_targets := []
 var puddles_positions: Dictionary
 var strat: Strat
 var aero_plant: bool
+# The AnoMech host's rolls while this run is theirs (scripts/anomech), its puddles, and who it
+# last said still holds Wyrmclaw and Wyrmfang.
+var net_state: Dictionary
+var net_puddles := {}
+var net_wyrmclaw := []
+var net_wyrmfang := []
 
 func start_sequence(new_party: Dictionary) -> void:
 	assert(new_party != null, "Error. Where the party at?")
@@ -165,8 +171,68 @@ func start_sequence(new_party: Dictionary) -> void:
 	dragon_w.collided_with_body.connect(on_dragon_collision)
 	line_scanner.scan_finished.connect(on_scan_finished)
 	hide_bots_button.toggle_bots_visible.connect(on_toggle_bots_visible)
+	var net_run: Dictionary = AnoMechNet.take_run(AnoMechCrystallize.MESSAGE)
+	if not net_run.is_empty():
+		net_state = AnoMechCrystallize.state(net_run["message"], MUR_WE_PRIO if strat == Strat.MUR else NA_WE_PRIO)
+	if not net_state.is_empty():
+		AnoMechCrystallize.apply(self, net_state)
+		var actions := AnoMechActions.attach(self, AnoMechCrystallize.action_shapes())
+		actions.drawn.connect(_on_net_drawn)
+		AnoMechNet.message_received.connect(_on_net_message)
+		AnoMechTimeline.play(crystal_time_anim, AnoMechCrystallize.ANIMATION, AnoMechCrystallize.CUES)
+		return
+	# Seated in an AnoMech session: the host starts the run.
+	if AnoMechNet.holds_seat():
+		return
 	# Start animation sequence
 	crystal_time_anim.play("crystal_time")
+
+
+# On the host's run: its heads fly its path and vanish after their second catch.
+func _process(_delta: float) -> void:
+	if net_state.is_empty() or is_nan(AnoMechNet.host_clock()):
+		return
+	for side in 2:
+		var dragon: CrystalizedDragon = [dragon_w, dragon_e][side]
+		if not is_instance_valid(dragon):
+			continue
+		var at := AnoMechCrystallize.dragon_at(side, AnoMechNet.host_clock())
+		dragon.global_position = Vector3(at["position"].x, dragon.global_position.y, at["position"].z)
+		dragon.rotation.y = dragon.base_rotation - at["angle"]
+
+
+func _on_net_drawn(action_id: int, _shape: String, at: Vector2, _toward: Vector2) -> void:
+	if action_id != AnoMechCrystallize.LONGING_OF_THE_LOST:
+		return
+	var dragon: CrystalizedDragon = dragon_e if at.y > 0 else dragon_w
+	dragon.hit_count += 1
+	if dragon.hit_count == 2:
+		dragon.play_fade_out()
+
+
+# The host's puddles, and who it has cleansed.
+func _on_net_message(type: String, m: Dictionary) -> void:
+	if type != AnoMechCrystallize.LIVE_MESSAGE:
+		return
+	var live := AnoMechCrystallize.live(m)
+	for key in live["puddles"]:
+		if net_puddles.has(key):
+			continue
+		var puddle: CleansePuddle = CLEANSE_PUDDLE.instantiate()
+		ground_markers.add_child(puddle)
+		puddle.global_position = live["puddles"][key]
+		net_puddles[key] = puddle
+		puddles_positions[party_ct.find_key(key)] = v2(live["puddles"][key])
+	for key in net_puddles.keys():
+		if not live["puddles"].has(key):
+			if is_instance_valid(net_puddles[key]):
+				net_puddles[key].animation_player.play("fade_out")
+			net_puddles.erase(key)
+	for pair in [["wyrmclaw", net_wyrmclaw], ["wyrmfang", net_wyrmfang]]:
+		for key in pair[1]:
+			if not key in live[pair[0]] and party.has(key):
+				party[key].remove_debuff(pair[0])
+		pair[1].assign(live[pair[0]])
 
 
 ### START OF TIMELINE ###
@@ -246,6 +312,9 @@ func move_pre_hg():
 ## 15.3
 # Start moving dragons
 func move_dragons():
+	# The host's heads are moved on its path (_process).
+	if not net_state.is_empty():
+		return
 	dragon_e.start_circle("e")
 	dragon_w.start_circle("w")
 
@@ -651,7 +720,8 @@ func stun_players():
 # Slide players to rewind.
 # Move Usurper to E/W kb spot.
 func slide_to_rewind():
-	for key in party_ct:
+	# The host rewinds everyone: its bots' packets and its carry of the player.
+	for key in (party_ct if net_state.is_empty() else {}):
 		get_char(key).slide(rewind_positions[key], REWIND_SLIDE_TIME)
 	# Move Usurper
 	move_usurper_ew()

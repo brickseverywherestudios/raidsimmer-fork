@@ -124,6 +124,8 @@ var tank_bait_east: bool
 var strat: Strat
 var dance_strat: DanceStrat  # [Share, T1 Solo, T2 Solo]
 var bait_tank: PlayableCharacter
+# The AnoMech host's rolls while this run is theirs (scripts/anomech).
+var net_state: Dictionary
 
 
 func start_sequence(new_party: Dictionary) -> void:
@@ -143,8 +145,38 @@ func start_sequence(new_party: Dictionary) -> void:
 	usurper.remove_wings()
 	oracle.play_hide()
 	oracle.hide()
+	var net_run: Dictionary = AnoMechNet.take_run(AnoMechDarklit.MESSAGE)
+	if not net_run.is_empty():
+		net_state = AnoMechDarklit.state(net_run["message"])
+	if not net_state.is_empty():
+		AnoMechDarklit.apply(self, net_state)
+		AnoMechActions.attach(self, AnoMechDarklit.action_shapes())
+		AnoMechNet.message_received.connect(_on_net_message)
+		AnoMechTimeline.play(darklit_anim, AnoMechDarklit.ANIMATION, AnoMechDarklit.CUES)
+		return
+	# Seated in an AnoMech session: the host starts the run.
+	if AnoMechNet.holds_seat():
+		return
 	# Start DD sequence.
 	darklit_anim.play("darklit")
+
+
+# The host's Oracle jumps (Spirit Taker, Somber Dance) land where it says.
+func _on_net_message(type: String, m: Dictionary) -> void:
+	if type != AnoMechDarklit.LANDING_MESSAGE:
+		return
+	var landing := AnoMechDarklit.landing(m)
+	if landing.is_empty():
+		return
+	await get_tree().create_timer(maxf(landing["delay"] - JUMP_DURATION, 0.0)).timeout
+	var target_pos: Vector3 = landing["position"]
+	if target_pos.distance_to(oracle_boss.global_position) > 0.01:
+		oracle_boss.look_at(Vector3(target_pos.x, 0, target_pos.z))
+		oracle_boss.rotation.y += deg_to_rad(90.0)
+	var tween : Tween = get_tree().create_tween()
+	tween.tween_property(oracle_boss, "global_position", Vector3(target_pos.x, 0, target_pos.z), JUMP_DURATION)\
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	oracle.play_flip_special()
 
 
 ### START OF TIMELINE ###
@@ -324,7 +356,9 @@ func towers_hit():
 		for pc: PlayableCharacter in tower.get_bodies():
 			pc.add_debuff(LIGHTSTEEPED_ICON, 0.0, true, "lightsteeped")
 		tower.queue_free()
-	# Path of Light on 4 nearest to Shiva
+	# Path of Light on 4 nearest to Shiva (the host's are drawn as it casts them)
+	if not net_state.is_empty():
+		return
 	var nearest_keys = get_nearest_target_list(Vector2(0, 0), 4)
 	for key in nearest_keys:
 		ground_aoe_controller.spawn_cone(Vector2(0, 0), PROTEAN_ANGLE, PROTEAN_LENGTH,
@@ -376,6 +410,8 @@ func cast_hallowed():
 ## 36.1
 # Start of Oracle jump
 func oracle_rand_jump():
+	if not net_state.is_empty():
+		return
 	oracle_jump(spirit_jump_pos)
 
 
@@ -398,6 +434,8 @@ func oracle_jump(target_pos: Vector3):
 ## 36.7
 # Oracle jump hit
 func jump_hit():
+	if not net_state.is_empty():
+		return
 	ground_aoe_controller.spawn_circle(v2(spirit_jump_pos), JUMP_RADIUS,
 		JUMP_LIFETIME, JUMP_COLOR, [1, 1, "Darkest Dance (Oracle Jump)",
 		[party[spirit_jump_target]]])
@@ -517,6 +555,8 @@ func remove_chains():
 ## 44.1
 # Snapshot farthest target
 func snapshot_farthest():
+	if not net_state.is_empty():
+		return
 	var target_list = get_nearest_target_list(v2(oracle.global_position), 8)
 	jump_snap_key = target_list[7]
 	jump_snap_pos = party[jump_snap_key].global_position
@@ -537,6 +577,8 @@ func move_tank_2_bait():
 # Jump AoE hits (at snapshot)
 # Swap target ring to frost (temporary until proper targetting is added)
 func oracle_far_jump():
+	if not net_state.is_empty():
+		return
 	oracle_jump(party[jump_snap_key].global_position)
 	ground_aoe_controller.spawn_circle(v2(jump_snap_pos), JUMP_RADIUS,
 		JUMP_LIFETIME, JUMP_COLOR, [1, 1, "Darkest Dance (Oracle Jump)"])
@@ -554,6 +596,8 @@ func move_tank_2_oracle():
 # Second jump to nearest
 # Jump AoE hits (at nearest)
 func oracle_near_jump():
+	if not net_state.is_empty():
+		return
 	var near_jump_key = get_nearest_target_list(v2(oracle.global_position), 1)[0]
 	var near_jump_pos = party[near_jump_key].global_position
 	oracle_jump(near_jump_pos)

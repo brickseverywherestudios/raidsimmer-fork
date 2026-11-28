@@ -130,6 +130,48 @@ func expect_time(at: float, cue: float, what: String) -> void:
 	expect(absf(at - cue) < TIME_TOLERANCE, "%s: host %.2f, FRU-Sim %.2f" % [what, at, cue])
 
 
+## The seat each recorded hit was aimed at.
+func holders(hits: Array) -> Array:
+	return hits.map(func(a): return a["animation_target"] if a["animation_target"] != "" \
+		else (a["targets"][0] if not a["targets"].is_empty() else ""))
+
+
+func same_set(a: Array, b: Array) -> bool:
+	var x := a.duplicate()
+	var y := b.duplicate()
+	x.sort()
+	y.sort()
+	return x == y
+
+
+## `fru` (method -> FRU-Sim's times) retimed on `cues` played from host time `offset`: each cued
+## call lands on its cue, the rest keep their time.
+func check_timeline(fru: Dictionary, cues: Dictionary, offset := 0.0) -> void:
+	var animation := Animation.new()
+	var track := animation.add_track(Animation.TYPE_METHOD)
+	for method in fru:
+		for at in fru[method]:
+			animation.track_insert_key(track, at, {"method": StringName(method), "args": []})
+	var times := AnoMechTimeline.call_times(AnoMechTimeline.retime(animation, cues, offset))
+	for method in fru:
+		var want: Array = cues[method].map(func(t): return t - offset) if cues.has(method) else fru[method]
+		var got: Array = times.get(method, [])
+		var same := got.size() == want.size()
+		for i in mini(got.size(), want.size()):
+			same = same and absf(got[i] - want[i]) < 0.01
+		expect(same, "retimed %s: %s, wanted %s" % [method, got, want])
+
+
+## The host's hits at `positions` (FRU-Sim space, Vector2): each within `yalms` of one of them.
+func expect_at(hits: Array, positions: Array, what: String, yalms := 0.3) -> void:
+	for a in hits:
+		var at := Vector2(a["position"].x, a["position"].z)
+		var best := INF
+		for p in positions:
+			best = minf(best, at.distance_to(p) / AnoMechWire.SCALE)
+		expect(best < yalms, "%s at %s: %.2f yalms from FRU-Sim's nearest" % [what, at, best])
+
+
 ## The seat standing nearest `position` (FRU-Sim space) now.
 func nearest_seat(position: Vector3) -> String:
 	var best := ""

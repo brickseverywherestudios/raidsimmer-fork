@@ -124,5 +124,5 @@ func _check_timeline(fru: Dictionary, cues: Dictionary, offset: float) -> void:
 		var got: Array = times.get(method, [])
 		var same := got.size() == want.size()
 		for i in mini(got.size(), want.size()):
-			same = same and absf(got[i] - want[i]) < 0.001
+			same = same and absf(got[i] - want[i]) < 0.01
 		expect(same, "retimed %s: %s, wanted %s" % [method, got, want])

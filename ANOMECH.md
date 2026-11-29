@@ -125,8 +125,12 @@ player. A cast with a bar is drawn from its start, with FRU-Sim's fail check as 
 
 ## Joining
 
-Press **F9** in game, enter the relay (default `wss://starchild.astral.net`), the host's session
-code, a name and your seat, then **Join**. Pick the same seat in FRU-Sim's role select. Or start the
+Click **Multiplayer** at the top of the screen (beside the role select), or press **F9**, enter
+the host's session code, a name, your seat and the server (default `wss://starchild.astral.net`),
+then **Join**. The seat offered is the role you're playing; the host's runs switch FRU-Sim's role
+to the seat you hold. Under the button a status shows the seat you hold (or the one you asked
+for), the server, the session code and whether you're waiting or in a run, coloured grey
+(offline), yellow (connecting, no seat, or why it disconnected) or green (seated). Or start the
 game with:
 
 ```
@@ -182,7 +186,8 @@ the build. Before publishing, run the exe against a host (or the test host) and 
   stream, lobby, start sequence, and seat poses.
 - `scripts/anomech/anomech_party_sync.gd`: added to arena scenes; places seats and reports the
   player's pose.
-- `scripts/anomech/anomech_panel.gd`: the F9 join panel.
+- `scripts/anomech/anomech_panel.gd`: the Multiplayer button, its status, and the join panel
+  (F9). `tools/anomech_panel_preview.tscn` screenshots them in each state, over an arena.
 - `scripts/anomech/anomech_timeline.gd`: moves a FRU-Sim timeline's calls onto the host's times.
 - `scripts/anomech/anomech_actions.gd`: draws the host's own casts of chosen actions as they arrive.
 - `scripts/anomech/anomech_light_rampant.gd`, `anomech_relativity.gd`, `anomech_apocalypse.gd`,

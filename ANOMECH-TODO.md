@@ -62,8 +62,10 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
 - [ ] **Known small differences:** Darklit's Hallowed Wings drawn 0.15s after the host decides it
       (drawn with the Dark Waters); a Crystallize Time head's second catch shows ~1 yalm off
       (probably packet arrival, unproven).
-- [ ] **Joining.** The F9 panel is minimal: no view of who holds which seat, little feedback when
-      something fails. FRU-Sim's role select and strat settings sit beside it unexplained.
+- [ ] **Joining.** There's a Multiplayer button and a status (your seat, server, session, waiting
+      or in a run, and why it disconnected), and the panel's fields are labelled. Still missing:
+      who holds the other seats, a seat that's taken being told apart from one not yet given,
+      and FRU-Sim's strat settings sitting beside it unexplained.
 
 ## Engine and art
 
@@ -86,7 +88,7 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
       Many won't have a Windows PC: a web build (FRU-Sim has a Web export preset; the relay is
       `wss://`, which a browser can open) or a Mac build would reach more of them. Check what the
       web export needs (the art pack, threads, the relay's origin check) before promising it.
-      The F9 join panel is their first sight of this, so the **Joining** gap above matters more.
+      The join panel is their first sight of this, so the **Joining** gap above matters more.
 - [x] **Build a release:** `tools/release_build.sh` (see ANOMECH.md), with the "ffxiv-raidsimmer
       Windows" preset; FRU-Sim's own three presets are left as they were. 0.1.0 built and run
       against the test host (Ultimate Relativity, textured as from source).

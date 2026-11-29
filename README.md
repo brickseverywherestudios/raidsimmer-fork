@@ -22,10 +22,11 @@ It runs on Windows. Download the latest zip from this repository's
 ### Simming with your group
 
 1. Someone on PC hosts a multiplayer session in AnoMech and tells you its code.
-2. In ffxiv-raidsimmer, press **F9**, enter that code, your name and the seat (role) you're
-   playing, then **Join**. Leave the relay as it is unless your host uses another.
-3. Pick the same role in the role select, and wait: when the host starts a mechanic, it opens
-   here too, and you play it with them.
+2. In ffxiv-raidsimmer, click **Multiplayer** at the top of the screen (or press F9). Enter that
+   code, your name and the role you're playing, then **Join**. Leave the server as it is unless
+   your host uses another.
+3. Under the button you'll see your role, the server and the session. Wait there: when the host
+   starts a mechanic, it opens here too, in your role, and you play it with them.
 
 To run it from source, see "Running from source with a release's art" in ANOMECH.md.
 

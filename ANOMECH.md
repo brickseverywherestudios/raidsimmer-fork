@@ -130,7 +130,7 @@ code, a name and your seat, then **Join**. Pick the same seat in FRU-Sim's role 
 game with:
 
 ```
-fru_sim.exe -- --anomech-relay=wss://starchild.astral.net --anomech-code=ABC234 --anomech-name=Me --anomech-seat=r2
+ffxiv-raidsimmer.exe -- --anomech-relay=wss://starchild.astral.net --anomech-code=ABC234 --anomech-name=Me --anomech-seat=r2
 ```
 
 Add `--anomech-debug` to print the first message of each type.
@@ -153,6 +153,26 @@ place of the ones this source names, whose art 1.8.0 no longer has. Then run onc
 before anything else, and remembers it. Godot 4.4 and later add `.uid` files beside scripts;
 they're not part of this source. Still missing from 1.8.0: the boot splash (loaded before any
 script) and one Wind-up Ryne texture.
+
+## Building a release
+
+The art stays out of this repository (it's game-derived, as FRU-Sim's is); a release carries it,
+as FRU-Sim's do. With Godot 4.7's export templates installed (Editor > Manage Export Templates,
+or the official `Godot_v4.7.1-stable_export_templates.tpz` unpacked into
+`%APPDATA%\Godot\export_templates\4.7.1.stable`):
+
+```
+GODOT=<Godot 4.7 console exe> ART_PACK=<fru-sim-art.pck> tools/release_build.sh 0.1.0
+```
+
+That exports the "ffxiv-raidsimmer Windows" preset to `build/ffxiv-raidsimmer-0.1.0/`
+(`ffxiv-raidsimmer.exe` and `.pck`), puts the art pack beside them as `ffxiv-raidsimmer-art.pck`,
+and zips the three flat, as FRU-Sim's releases are, into `build/ffxiv-raidsimmer-0.1.0.zip` with
+its SHA-256. A release build loads the art pack beside its executable before any other. Scenes
+are exported as text (`editor/export/convert_text_resources_to_binary=false`): converting them
+loads them, and with no art on disk every texture and material they name would be saved empty,
+leaving the models white. The export may only fail to load the boot splash; anything else stops
+the build. Before publishing, run the exe against a host (or the test host) and look.
 
 ## Files
 

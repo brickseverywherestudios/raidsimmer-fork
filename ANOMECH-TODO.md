@@ -87,10 +87,14 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
       `wss://`, which a browser can open) or a Mac build would reach more of them. Check what the
       web export needs (the art pack, threads, the relay's origin check) before promising it.
       The F9 join panel is their first sight of this, so the **Joining** gap above matters more.
-- [ ] **Export presets** still carry FRU-Sim's own export paths and `fru_sim.exe` names; set this
-      fork's when a release is built.
-- [ ] **Build a release**: Godot 4.7 export templates, an export with the art (only once the above
-      is clear).
+- [x] **Build a release:** `tools/release_build.sh` (see ANOMECH.md), with the "ffxiv-raidsimmer
+      Windows" preset; FRU-Sim's own three presets are left as they were. 0.1.0 built and run
+      against the test host (Ultimate Relativity, textured as from source).
+- [ ] **Publish releases** on `trysha/ffxiv-raidsimmer`'s releases page, as FRU-Sim does: the
+      zip carries the art, so the licence question above applies to every one.
+- [ ] **Release size:** the zip is ~390 MB, the `.pck` 533 MB, mostly FRU-Sim's arena scenes
+      (~36 MB each of embedded data, kept as text). Exporting them as binary needs the art on
+      disk at export time (unpack the art pack into a scratch copy of the project first).
 - [ ] **Version check.** FRU-Sim sends the host a build checksum of "unknown", which AnoMech lets
       through today; a future AnoMech could refuse it, or change the protocol.
 - [x] **Push to `trysha/ffxiv-raidsimmer`**, with the GitHub no-reply address.

@@ -4,10 +4,13 @@
 ## Fills in FRU-Sim's art from a release build's .pck when running from source, whose repository
 ## doesn't carry assets/. The pack only adds files the project lacks: its own scripts and scenes
 ## always win. Give the pack once with --art-pack=<path to fru-sim.pck> (or FRU_SIM_ART_PACK); it is
-## remembered in user://art_pack.cfg. The first autoload, so the art is there before anything loads.
+## remembered in user://art_pack.cfg. A release build takes RELEASE_PACK beside its executable
+## first. The first autoload, so the art is there before anything loads.
 extends Node
 
 const SETTINGS := "user://art_pack.cfg"
+# What tools/release_build.sh names the art pack it puts beside ffxiv-raidsimmer.exe.
+const RELEASE_PACK := "ffxiv-raidsimmer-art.pck"
 
 
 func _init() -> void:
@@ -34,4 +37,8 @@ func _pack_path() -> String:
 			return given
 	if OS.has_environment("FRU_SIM_ART_PACK"):
 		return OS.get_environment("FRU_SIM_ART_PACK")
+	if OS.has_feature("template"):
+		var beside := OS.get_executable_path().get_base_dir().path_join(RELEASE_PACK)
+		if FileAccess.file_exists(beside):
+			return beside
 	return settings.get_value("art", "pack", "")

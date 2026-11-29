@@ -13,8 +13,21 @@ questions about this fork belong here, not with FRU-Sim's author.
 It keeps its settings apart from FRU-Sim's (in `%APPDATA%\ffxiv-raidsimmer`), so both can be
 installed side by side.
 
-There's no release yet. To run it from source, see "Running from source with a release's art" in
-ANOMECH.md.
+### Getting it
+
+It runs on Windows. Download the latest zip from this repository's
+[releases](https://github.com/trysha/ffxiv-raidsimmer/releases), unzip it anywhere, and run
+`ffxiv-raidsimmer.exe`. Keep the three files together: `ffxiv-raidsimmer-art.pck` holds the art.
+
+### Simming with your group
+
+1. Someone on PC hosts a multiplayer session in AnoMech and tells you its code.
+2. In ffxiv-raidsimmer, press **F9**, enter that code, your name and the seat (role) you're
+   playing, then **Join**. Leave the relay as it is unless your host uses another.
+3. Pick the same role in the role select, and wait: when the host starts a mechanic, it opens
+   here too, and you play it with them.
+
+To run it from source, see "Running from source with a release's art" in ANOMECH.md.
 
 FRU-Sim's own readme follows.
 

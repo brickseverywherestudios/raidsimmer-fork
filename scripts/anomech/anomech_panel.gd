@@ -166,11 +166,20 @@ func _refresh() -> void:
 	if _button == null:
 		return
 	_button.text = "Join" if AnoMechNet.state == AnoMechNet.State.OFFLINE else "Leave"
-	# What you joined with can only change by leaving first.
+	# What you joined with can only change by leaving first, and is shown as it is (a join from
+	# the command line never went through these fields).
 	var offline := AnoMechNet.state == AnoMechNet.State.OFFLINE
 	for edit in [_code, _name, _relay]:
 		edit.editable = offline
 	_seat.disabled = not offline
+	if not offline:
+		_code.text = AnoMechNet.session_code
+		_name.text = AnoMechNet.display_name
+		_relay.text = AnoMechNet.relay_url
+		var seat := AnoMechNet.my_seat()
+		var index := AnoMechWire.ROLE_KEYS.find(seat if seat != "" else AnoMechNet.wanted_seat)
+		if index >= 0:
+			_seat.selected = index
 	_status.text = AnoMechNet.status_text
 	var lines := summary_lines()
 	_summary.text = "\n".join(lines["lines"])

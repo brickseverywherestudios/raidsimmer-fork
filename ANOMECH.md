@@ -1,7 +1,9 @@
 # AnoMech multiplayer
 
-FRU-Sim can join an [AnoMech](https://github.com/anomek/AnoMech) multiplayer session as a player in
-one seat. The AnoMech host runs the fight and decides hits and deaths; FRU-Sim sends its player's
+ffxiv-raidsimmer, a fork of FRU-Sim, can join an [AnoMech](https://github.com/anomek/AnoMech)
+multiplayer session as a player in one seat. It's meant for console players, who can't run
+AnoMech (a plugin of the PC game), so they can sim with PC players who do. Below, "FRU-Sim" means the sim's own behaviour, as
+upstream FRU-Sim has it, against what the AnoMech host does. The AnoMech host runs the fight and decides hits and deaths; FRU-Sim sends its player's
 position and shows the other seats where the host has them: other players from their poses, the
 host's bots from its movement packets. When the host moves your character (a rewind, a teleport),
 FRU-Sim moves it too.

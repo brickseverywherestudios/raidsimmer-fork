@@ -4,7 +4,11 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
 
 ## Where things stand
 
-- **FRU-Sim** (this repo, local branch `anomech-multiplayer`, six commits on top of v1.7.0):
+- **ffxiv-raidsimmer** (this repo, a fork of FRU-Sim, local branch `anomech-multiplayer`, six
+  commits on top of FRU-Sim v1.7.0; not meant to go back upstream). Named so in `project.godot`,
+  the Windows export's product name, the version it gives the host and its default player name;
+  its settings are in `%APPDATA%\ffxiv-raidsimmer` (FRU-Sim's were in `FRU Sim Beta`, copied over
+  once). The checkout folder is still `repos\fru-sim`. It
   joins AnoMech sessions as a peer; plays all seven of FRU-Sim's mechanics on the host's rolls and
   clock; runs from source on Godot 4.7 with the 1.8.0 release's art (`fru-sim-art.pck`, built
   locally beside the release in Downloads); lists the host's deaths. Every headless check passes;
@@ -69,10 +73,18 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
 
 ## Shipping
 
-- [ ] **Ask FRU-Sim's author** about the art, the 1.8.0 source, and whether they'd take this
-      upstream or prefer a fork.
+- [x] **Fork or upstream:** a fork, ffxiv-raidsimmer, a different though related tool.
+- [ ] **Ask FRU-Sim's author** about the art and the 1.8.0 source, and tell them of the fork.
 - [ ] **Licence.** File headers say GPL-3.0 but there's no LICENSE file, and some also say "All
-      rights reserved". Clear it with the author before distributing; the art is game-derived.
+      rights reserved". A fork that's distributed depends on it, so clear it with the author
+      first; the art is game-derived.
+- [ ] **Who it's for:** console players who can't run plugins, simming with PC players in AnoMech.
+      Many won't have a Windows PC: a web build (FRU-Sim has a Web export preset; the relay is
+      `wss://`, which a browser can open) or a Mac build would reach more of them. Check what the
+      web export needs (the art pack, threads, the relay's origin check) before promising it.
+      The F9 join panel is their first sight of this, so the **Joining** gap above matters more.
+- [ ] **Export presets** still carry FRU-Sim's own export paths and `fru_sim.exe` names; set this
+      fork's when a release is built.
 - [ ] **Build a release**: Godot 4.7 export templates, an export with the art (only once the above
       is clear).
 - [ ] **Version check.** FRU-Sim sends the host a build checksum of "unknown", which AnoMech lets

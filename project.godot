@@ -10,11 +10,11 @@ config_version=5
 
 [application]
 
-config/name="FRU Sim 4.3"
+config/name="ffxiv-raidsimmer"
 config/version="1.7.0"
 run/main_scene="res://scenes/menus/main.tscn"
 config/use_custom_user_dir=true
-config/custom_user_dir_name="FRU Sim Beta"
+config/custom_user_dir_name="ffxiv-raidsimmer"
 config/features=PackedStringArray("4.3", "Forward Plus")
 boot_splash/image="res://assets/common/alpha.png"
 boot_splash/fullsize=false

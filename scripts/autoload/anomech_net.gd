@@ -24,7 +24,7 @@ signal pushed(from: Variant, direction: Vector3, distance: float, seconds: float
 
 enum State { OFFLINE, CONNECTING, GREETING, JOINED }
 
-const CLIENT_VERSION := "fru-sim-anomech-0.1"
+const CLIENT_VERSION := "ffxiv-raidsimmer-0.1"
 # A peer can't vouch for AnoMech's build checksum; "unknown" is what the host lets through.
 const CHECKSUM := "unknown"
 const POSE_INTERVAL := 1.0 / 30.0
@@ -46,7 +46,7 @@ const KNOCKBACK_ROWS := {
 var state := State.OFFLINE
 var relay_url := ""
 var session_code := ""
-var display_name := "FRU-Sim player"
+var display_name := "ffxiv-raidsimmer player"
 var wanted_seat := ""
 var my_peer_id := ""
 var host_id := ""

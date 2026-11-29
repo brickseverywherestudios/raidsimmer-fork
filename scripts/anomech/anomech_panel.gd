@@ -33,7 +33,7 @@ func _ready() -> void:
 	config.load(CONFIG_PATH)
 	_relay = _field(box, "Relay", config.get_value("anomech", "relay", "wss://starchild.astral.net"))
 	_code = _field(box, "Session code", "")
-	_name = _field(box, "Name", config.get_value("anomech", "name", "FRU-Sim player"))
+	_name = _field(box, "Name", config.get_value("anomech", "name", "ffxiv-raidsimmer player"))
 	_seat = OptionButton.new()
 	for key in AnoMechWire.ROLE_KEYS:
 		_seat.add_item(Global.ROLE_NAMES[key])

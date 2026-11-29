@@ -4,19 +4,23 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
 
 ## Where things stand
 
-- **ffxiv-raidsimmer** (this repo, a fork of FRU-Sim, local branch `anomech-multiplayer`, six
-  commits on top of FRU-Sim v1.7.0; not meant to go back upstream). Named so in `project.godot`,
+- **ffxiv-raidsimmer** (this repo, a fork of FRU-Sim, branch `anomech-multiplayer`, on top of
+  FRU-Sim v1.7.0; not meant to go back upstream). Named so in `project.godot`,
   the Windows export's product name, the version it gives the host and its default player name;
   its settings are in `%APPDATA%\ffxiv-raidsimmer` (FRU-Sim's were in `FRU Sim Beta`, copied over
   once). The checkout folder is still `repos\fru-sim`. It
   joins AnoMech sessions as a peer; plays all seven of FRU-Sim's mechanics on the host's rolls and
   clock; runs from source on Godot 4.7 with the 1.8.0 release's art (`fru-sim-art.pck`, built
-  locally beside the release in Downloads); lists the host's deaths. Every headless check passes;
+  locally beside the release in Downloads); lists the host's deaths; takes the host's knockbacks. Every headless check passes (one
+  is flaky, below);
   Ultimate Relativity has been played windowed against the test host.
 - **mekfork** (`c:\Users\patricia\repos\mekfork`, local branch `fru-sim-harness`, four commits):
   the test host (`ExternalPeerHost`).
-- **Nothing is pushed.** The fork `trysha/ffxiv-raidsimmer` exists on GitHub (remote `fork` here)
-  but holds only upstream FRU-Sim.
+- **Pushed** to the fork `trysha/ffxiv-raidsimmer` (remote `fork` here) as `anomech-multiplayer`.
+  Its commits are authored with the GitHub no-reply address, which this repo now commits with;
+  the local branch `backup/anomech-gmail` keeps the Gmail-authored originals (not to be pushed;
+  delete once happy). The fork's `main` is still upstream FRU-Sim v1.7.0. mekfork's
+  `fru-sim-harness` is still local only.
 
 ## Next
 
@@ -89,8 +93,9 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
       is clear).
 - [ ] **Version check.** FRU-Sim sends the host a build checksum of "unknown", which AnoMech lets
       through today; a future AnoMech could refuse it, or change the protocol.
-- [ ] **Push to `trysha/ffxiv-raidsimmer`.** Decide first whether the commits keep the Gmail address
-      or get the GitHub no-reply one (they're local, so rewriting is safe now).
+- [x] **Push to `trysha/ffxiv-raidsimmer`**, with the GitHub no-reply address.
+- [ ] **The fork's front page:** make `anomech-multiplayer` its default branch (or move `main` to
+      it), so visitors see this fork's readme rather than FRU-Sim's.
 - [ ] **The test host** (mekfork `fru-sim-harness`): keep it local, or offer it to mekfork.
 
 ## Not covered

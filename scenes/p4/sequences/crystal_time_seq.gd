@@ -193,9 +193,11 @@ func _process(_delta: float) -> void:
 	if net_state.is_empty() or is_nan(AnoMechNet.host_clock()):
 		return
 	for side in 2:
-		var dragon: CrystalizedDragon = [dragon_w, dragon_e][side]
-		if not is_instance_valid(dragon):
+		# Untyped until checked: a head freed after its second catch can't be assigned to a typed var.
+		var head = [dragon_w, dragon_e][side]
+		if not is_instance_valid(head):
 			continue
+		var dragon: CrystalizedDragon = head
 		var at := AnoMechCrystallize.dragon_at(side, AnoMechNet.host_clock())
 		dragon.global_position = Vector3(at["position"].x, dragon.global_position.y, at["position"].z)
 		dragon.rotation.y = dragon.base_rotation - at["angle"]

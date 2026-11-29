@@ -29,8 +29,10 @@ it on the host's rolls and clock: every mechanic FRU-Sim has, which are **P2 Lig
 Ultimate Relativity**, **P3 Apocalypse**, **P4 Darklit Dragonsong**, **P4 Crystallize Time**,
 **P5 Fulgent Blade** and **P5 Paradise Regained** (with the Polarizing Strikes AnoMech runs on
 after it). For anything else (Diamond Dust, which FRU-Sim doesn't have) FRU-Sim only shows
-positions. While seated in a session, FRU-Sim's own arena waits for the host instead of starting
-a run of its own, and loads every mechanic's scene in the background, so it can switch to the
+positions. Once you're seated, FRU-Sim follows the host's lobby: its arena reloads to wait for the
+host instead of running on its own (at once, even if it was mid-run), and switches to the
+mechanic the host has selected; the dropdowns along the top show the host's choices and are
+locked (see Joining). Every mechanic's scene loads in the background, so FRU-Sim can switch to the
 host's as soon as it starts. If it starts late (a scene still loading), it catches up to the host's
 clock, making at once the calls it skipped.
 
@@ -127,8 +129,16 @@ player. A cast with a bar is drawn from its start, with FRU-Sim's fail check as 
 
 Click **Multiplayer** at the top of the screen (beside the role select), or press **F9**, enter
 the host's session code, a name, your seat and the server (default `wss://starchild.astral.net`),
-then **Join**. The seat offered is the role you're playing; the host's runs switch FRU-Sim's role
-to the seat you hold. Under the button a status shows the seat you hold (or the one you asked
+then **Join**. The seat offered is the role you're playing.
+
+While you hold a seat, the dropdowns along the top are the host's and locked: the role is your
+seat; the mechanic (and Pandora's part) the host's selected scenario; the strat its AI (NA as
+FRU-Sim's NAUR, JP Mana as Mana where FRU-Sim has Mana; for Ultimate Relativity and Crystallize
+Time, which have no Mana strat, yours stays); the debuff the one the host's settings pin to your
+seat, else Random, and once a run starts the one it rolled you. AnoMech names the scenario by
+its place in its list (`AnoMechHostSetup.SCENARIOS`: indexes 10-16, the same upstream and in
+mekfork). These are kept in memory only, and your own settings come back, with your own arena,
+when you leave. Under the button a status shows the seat you hold (or the one you asked
 for), the server, the session code and whether you're waiting or in a run, coloured grey
 (offline), yellow (connecting, no seat, or why it disconnected) or green (seated). Or start the
 game with:
@@ -184,8 +194,10 @@ the build. Before publishing, run the exe against a host (or the test host) and 
   mapping between FFXIV and FRU-Sim.
 - `scripts/autoload/anomech_net.gd` (autoload `AnoMechNet`): the session, its numbered message
   stream, lobby, start sequence, and seat poses.
-- `scripts/anomech/anomech_party_sync.gd`: added to arena scenes; places seats and reports the
-  player's pose.
+- `scripts/anomech/anomech_party_sync.gd`: added to arena scenes; places seats, reports the
+  player's pose, and locks the dropdowns the host sets.
+- `scripts/anomech/anomech_host_setup.gd`: the host's lobby (scenario, AI, settings) and your seat
+  as FRU-Sim's settings, and your own put back.
 - `scripts/anomech/anomech_panel.gd`: the Multiplayer button, its status, and the join panel
   (F9). `tools/anomech_panel_preview.tscn` screenshots them in each state, over an arena.
 - `scripts/anomech/anomech_timeline.gd`: moves a FRU-Sim timeline's calls onto the host's times.

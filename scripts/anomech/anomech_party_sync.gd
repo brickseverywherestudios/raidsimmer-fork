@@ -86,6 +86,37 @@ func _own_pose() -> Dictionary:
 	}
 
 
+# The dropdowns along the top that AnoMechHostSetup sets from the host's lobby: while seated they
+# show the host's choices and can't be changed here (they'd only drift from the host's run).
+const HOST_CONTROLS := ["RoleSelectButton", "StratSelectButton", "DebuffSelectButton",
+	"SequenceSelectButton", "SequenceSelectButton2", "P5SubSequenceSelectButton"]
+const HOST_CONTROLS_TOOLTIP := "Set by the AnoMech host while you're in its session"
+var _locked := false
+var _lock_timer := 0.0
+
+
+func _process(delta: float) -> void:
+	_lock_timer -= delta
+	if _lock_timer > 0.0:
+		return
+	_lock_timer = 0.3
+	var lock := AnoMechNet.holds_seat()
+	if lock == _locked:
+		return
+	_locked = lock
+	var scene := get_tree().current_scene
+	var shown := []
+	for name in HOST_CONTROLS:
+		var control := scene.find_child(name, true, false) as BaseButton if scene != null else null
+		if control != null:
+			control.disabled = lock
+			control.tooltip_text = HOST_CONTROLS_TOOLTIP if lock else ""
+			if control is OptionButton and control.visible:
+				shown.append("%s=%s" % [name, control.get_item_text(control.selected) if control.selected >= 0 else "-"])
+	if AnoMechNet.debug_log:
+		print("[AnoMech] %s %s: %s" % ["locked" if lock else "unlocked", scene.scene_file_path if scene else "", ", ".join(shown)])
+
+
 func _physics_process(_delta: float) -> void:
 	if not AnoMechNet.is_joined() or not AnoMechNet.entered:
 		return

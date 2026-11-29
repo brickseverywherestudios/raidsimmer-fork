@@ -56,9 +56,13 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
       off. The ones that only concern the player's own character could come back as a guide.
 - [ ] **Light Rampant's Lightsteeped stacks** from the host (`fruP2LightRampantSteepedUpdate`) aren't
       used; FRU-Sim counts its own.
-- [ ] **First run after joining** starts up to ~2.3s late while the scenes are still loading
-      (later runs are on time). Could load the host's selected mechanic first, if its
-      `ScenarioIndex` can be told from the lobby reliably.
+- [ ] **First run after joining** can still start late while the scenes are loading (~9s cold),
+      when the host starts sooner than that after you're seated (the test host waits only 2s).
+      FRU-Sim now opens the host's selected mechanic from the lobby as soon as it's loaded, so a
+      host that takes its time is met on time; loading that scene before the others would help.
+- [ ] **Strats FRU-Sim lacks:** the host's JP (Mana) AI in Ultimate Relativity and Crystallize
+      Time has no FRU-Sim strat, so the dropdown keeps yours there; their fire and aero/ice
+      splits then follow FRU-Sim's strat priority, not Mana's.
 - [ ] **Known small differences:** Darklit's Hallowed Wings drawn 0.15s after the host decides it
       (drawn with the Dark Waters); a Crystallize Time head's second catch shows ~1 yalm off
       (probably packet arrival, unproven).

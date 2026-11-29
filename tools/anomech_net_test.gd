@@ -45,11 +45,18 @@ func _ready() -> void:
 	fail_list.add_to_group("fail_list")
 	add_child(fail_list)
 	expect_kills = args.has("test-kills")
+	# Your own settings, unlike the host's, so following it (and putting them back) shows.
+	if SavedVariables.save_data.has("settings"):
+		SavedVariables.save_data["settings"]["player_role"] = (AnoMechWire.party_role(seat) + 1) % 8
+		SavedVariables.save_data["settings"]["selected_seq"] = 0
+		own_before = SavedVariables.save_data["settings"].duplicate()
 	AnoMechNet.join(args.get("test-relay", "ws://127.0.0.1:7891"), code, "FRU-Sim test", seat)
 
 
 var fail_list := Node.new()
 var expect_kills := false
+var own_before := {}
+var followed := {"role": 0, "seq": 0, "frames": 0}
 var judged_in_run := 0
 var judged_outside := 0
 
@@ -121,6 +128,13 @@ func _process(delta: float) -> void:
 		stats["player_seat_updates" if pose["player"] else "bot_seat_updates"] += 1
 		if not samples.has(key) or randf() < 0.02:
 			samples[key] = "%s %s" % ["player" if pose["player"] else "bot", AnoMechWire.to_world(pose["position"])]
+	# Seated, FRU-Sim's settings are the host's: your seat as its role, its mechanic.
+	if AnoMechNet.holds_seat() and not own_before.is_empty():
+		followed["frames"] += 1
+		var settings: Dictionary = SavedVariables.save_data["settings"]
+		followed["role"] += 1 if settings["player_role"] == AnoMechWire.party_role(AnoMechNet.my_seat()) else 0
+		var s: Dictionary = AnoMechHostSetup.SCENARIOS.get(AnoMechNet.scenario_index, {})
+		followed["seq"] += 1 if s.is_empty() or settings["selected_seq"] == s["seq"] else 0
 	if elapsed >= seconds:
 		_finish()
 
@@ -137,6 +151,11 @@ func _finish() -> void:
 		var sync := get_node_or_null("AnoMechPartySync")
 		print("[test] arena: party sync attached=%s, seats placed %d, off %d" % [sync != null, arena_checks["placed"], arena_checks["off"]])
 		ok = ok and sync != null and arena_checks["placed"] > 100 and arena_checks["off"] * 20 < arena_checks["placed"]
+	if not own_before.is_empty():
+		var back: Dictionary = SavedVariables.save_data["settings"]
+		var restored: bool = back["player_role"] == own_before["player_role"] and back["selected_seq"] == own_before["selected_seq"]
+		print("[test] followed the host for %d of %d seated frames (role), %d (mechanic); own settings back after leaving: %s" % [followed["role"], followed["frames"], followed["seq"], restored])
+		ok = ok and followed["frames"] > 0 and followed["role"] == followed["frames"] and followed["seq"] == followed["frames"] and restored
 	print("[test] fail list: %s; FRU-Sim's checks off for %d frames of runs, %d outside" % [fail_list.lines, judged_in_run, judged_outside])
 	ok = ok and judged_in_run > 0 and judged_outside == 0
 	if expect_kills:

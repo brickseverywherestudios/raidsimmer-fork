@@ -58,6 +58,9 @@ var claimed_by := {}      # role key -> peer id
 var names := {}           # peer id -> display name
 var scenario_index := -1
 var selected_ai := -1
+var scenario_settings_json := ""   # the host's settings for its scenario (ScenarioSettingsJson)
+var _host_setup := ""              # the lobby choices FRU-Sim's arena was last set up for
+var _own_settings := {}            # your settings as they were before the host's (AnoMechHostSetup)
 var started := false
 
 var entered := false
@@ -151,6 +154,7 @@ func leave() -> void:
 	running = false
 	started = false
 	_set_status("Not connected")
+	_forget_host_setup()
 
 
 func is_joined() -> bool:
@@ -227,6 +231,7 @@ func _process(delta: float) -> void:
 		running = false
 		_set_status("Disconnected" + (": " + reason if reason != "" else "") if was != State.CONNECTING
 			else "Couldn't connect to %s%s" % [relay_url, ": " + reason if reason != "" else ""])
+		_forget_host_setup()
 		return
 	while _socket != null and _socket.get_available_packet_count() > 0:
 		var packet := _socket.get_packet()
@@ -237,6 +242,7 @@ func _process(delta: float) -> void:
 	if state == State.JOINED:
 		_attach_party_sync()
 		_preload_run_scenes()
+		_open_lobby_scene()
 		_tick_pose(delta)
 
 
@@ -479,6 +485,7 @@ func _on_lobby(m: Dictionary) -> void:
 		names[String(id).to_lower()] = named[id]
 	scenario_index = int(m.get("ScenarioIndex", -1))
 	selected_ai = int(m.get("SelectedAi", -1))
+	scenario_settings_json = String(m.get("ScenarioSettingsJson")) if m.get("ScenarioSettingsJson") != null else ""
 	started = m.get("Started", false)
 	var seat := my_seat()
 	if seat == "" and wanted_seat != "" and not claimed_by.has(wanted_seat):
@@ -486,6 +493,7 @@ func _on_lobby(m: Dictionary) -> void:
 	_set_status("In session %s as %s%s" % [session_code, display_name,
 		(", seat " + Global.ROLE_NAMES.get(seat, seat)) if seat != "" else ", waiting for a seat"])
 	lobby_changed.emit()
+	_follow_host_setup()
 
 
 func _on_roles(roles: Array) -> void:
@@ -661,23 +669,88 @@ func _on_run_rolls(type: String, m: Dictionary) -> void:
 	_pending_run = {"type": type, "message": m}
 	_run_scene = run["scene"]
 	_set_status("Host started %s" % type.trim_prefix("fru").trim_suffix("AiReplayState"))
+	# The dropdowns along the top show the host's run: its mechanic, strat, your role and debuff.
+	AnoMechHostSetup.apply(scenario_index, selected_ai, scenario_settings_json, my_seat(), _own_settings)
 	if run.has("p5_sequence"):
-		Global.p5_selected_seq = run["p5_sequence"]
-	var seat_index := AnoMechWire.party_role(my_seat())
-	Global.selected_role_index = seat_index
-	if SavedVariables.save_data.has("settings"):
-		SavedVariables.save_data["settings"]["player_role"] = seat_index
-	if load_run_scenes and ResourceLoader.exists(_run_scene):
-		var scene = _run_scenes.get(_run_scene)
-		if debug_log:
-			print("[AnoMech] opening %s, %s" % [_run_scene, "preloaded" if scene is PackedScene else "still loading" if scene is bool else "not preloaded"])
-		if scene is bool:
-			scene = ResourceLoader.load_threaded_get(_run_scene)
-			_run_scenes[_run_scene] = scene
-		if scene is PackedScene:
-			get_tree().change_scene_to_packed(scene)
-		else:
-			get_tree().change_scene_to_file(_run_scene)
+		AnoMechHostSetup.apply_p5_sequence(run["p5_sequence"], _own_settings)
+	AnoMechHostSetup.apply_run(type, m, my_seat(), _own_settings)
+	if load_run_scenes:
+		_open_scene(_run_scene)
+
+
+func _open_scene(path: String) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var scene = _run_scenes.get(path)
+	if debug_log:
+		print("[AnoMech] opening %s, %s" % [path, "preloaded" if scene is PackedScene else "still loading" if scene is bool else "not preloaded"])
+	if scene is bool:
+		scene = ResourceLoader.load_threaded_get(path)
+		_run_scenes[path] = scene
+	if scene is PackedScene:
+		get_tree().change_scene_to_packed(scene)
+	else:
+		get_tree().change_scene_to_file(path)
+
+
+# Seated and between runs: FRU-Sim's arena is set up as the host's lobby has it (its mechanic,
+# strat, your role and debuff) and waits for the host, instead of running on its own. Done again
+# only when what the host has chosen, or your seat, changes.
+func _follow_host_setup() -> void:
+	if not holds_seat() or running:
+		return
+	var setup := "%d|%d|%s|%s" % [scenario_index, selected_ai, my_seat(), scenario_settings_json]
+	if setup == _host_setup:
+		return
+	_host_setup = setup
+	var path := AnoMechHostSetup.apply(scenario_index, selected_ai, scenario_settings_json, my_seat(), _own_settings)
+	var current := get_tree().current_scene
+	if not load_run_scenes or current == null or get_tree().get_first_node_in_group("characters_layer") == null:
+		return
+	if debug_log:
+		print("[AnoMech] following the host's lobby: scenario %d, AI %d" % [scenario_index, selected_ai])
+	# A scenario FRU-Sim doesn't have: this arena again, waiting. Opened once loaded, rather than
+	# holding the window still while a cold load finishes.
+	_lobby_scene = path if path != "" else current.scene_file_path
+	_open_lobby_scene()
+
+
+var _lobby_scene := ""
+
+
+# Called each frame while joined: opens the lobby's arena once it's loaded, unless a run has begun.
+func _open_lobby_scene() -> void:
+	if _lobby_scene == "":
+		return
+	if running or not holds_seat():
+		_lobby_scene = ""
+		return
+	# The arena already open needs no load: set it up again at once, so its own run stops now.
+	var current := get_tree().current_scene
+	if current != null and current.scene_file_path == _lobby_scene:
+		_lobby_scene = ""
+		get_tree().reload_current_scene()
+		return
+	if not _run_scenes.has(_lobby_scene):
+		_preload_run_scenes()
+	var scene = _run_scenes.get(_lobby_scene)
+	if scene is bool:
+		if ResourceLoader.load_threaded_get_status(_lobby_scene) != ResourceLoader.THREAD_LOAD_LOADED:
+			return
+	var path := _lobby_scene
+	_lobby_scene = ""
+	_open_scene(path)
+
+
+# Your own settings back, and your own arena, once out of the session.
+func _forget_host_setup() -> void:
+	_host_setup = ""
+	_lobby_scene = ""
+	if _own_settings.is_empty():
+		return
+	AnoMechHostSetup.restore(_own_settings)
+	if load_run_scenes and get_tree() != null and get_tree().get_first_node_in_group("characters_layer") != null:
+		get_tree().change_scene_to_file("res://scenes/menus/main.tscn")
 
 
 ## Whether the host, not FRU-Sim's own checks, says who fails: on its runs, while seated.

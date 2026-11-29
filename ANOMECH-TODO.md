@@ -4,7 +4,7 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
 
 ## Where things stand
 
-- **ffxiv-raidsimmer** (this repo, a fork of FRU-Sim, branch `anomech-multiplayer`, on top of
+- **ffxiv-raidsimmer** (this repo, a fork of FRU-Sim, branch `master`, on top of
   FRU-Sim v1.7.0; not meant to go back upstream). Named so in `project.godot`,
   the Windows export's product name, the version it gives the host and its default player name;
   its settings are in `%APPDATA%\ffxiv-raidsimmer` (FRU-Sim's were in `FRU Sim Beta`, copied over
@@ -16,10 +16,10 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
   Ultimate Relativity has been played windowed against the test host.
 - **mekfork** (`c:\Users\patricia\repos\mekfork`, local branch `fru-sim-harness`, four commits):
   the test host (`ExternalPeerHost`).
-- **Pushed** to the fork `trysha/ffxiv-raidsimmer` (remote `fork` here) as `anomech-multiplayer`.
-  Its commits are authored with the GitHub no-reply address, which this repo now commits with;
+- **Pushed** to the fork `trysha/ffxiv-raidsimmer` (remote `fork` here) as `master`, its
+  default branch (`anomech-multiplayer` there is where it was developed). Its commits are authored with the GitHub no-reply address, which this repo now commits with;
   the local branch `backup/anomech-gmail` keeps the Gmail-authored originals (not to be pushed;
-  delete once happy). The fork's `main` is still upstream FRU-Sim v1.7.0. mekfork's
+  delete once happy). The fork's `main` is upstream FRU-Sim v1.7.0, kept as it was. mekfork's
   `fru-sim-harness` is still local only.
 
 ## Next
@@ -90,16 +90,16 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
 - [x] **Build a release:** `tools/release_build.sh` (see ANOMECH.md), with the "ffxiv-raidsimmer
       Windows" preset; FRU-Sim's own three presets are left as they were. 0.1.0 built and run
       against the test host (Ultimate Relativity, textured as from source).
-- [ ] **Publish releases** on `trysha/ffxiv-raidsimmer`'s releases page, as FRU-Sim does: the
-      zip carries the art, so the licence question above applies to every one.
+- [x] **Publish releases** on `trysha/ffxiv-raidsimmer`'s releases page, as FRU-Sim does:
+      v0.1.0 is out as a pre-release. The zip carries the art, so the licence question above
+      applies to every one.
 - [ ] **Release size:** the zip is ~390 MB, the `.pck` 533 MB, mostly FRU-Sim's arena scenes
       (~36 MB each of embedded data, kept as text). Exporting them as binary needs the art on
       disk at export time (unpack the art pack into a scratch copy of the project first).
 - [ ] **Version check.** FRU-Sim sends the host a build checksum of "unknown", which AnoMech lets
       through today; a future AnoMech could refuse it, or change the protocol.
 - [x] **Push to `trysha/ffxiv-raidsimmer`**, with the GitHub no-reply address.
-- [ ] **The fork's front page:** make `anomech-multiplayer` its default branch (or move `main` to
-      it), so visitors see this fork's readme rather than FRU-Sim's.
+- [x] **The fork's front page:** `master` is its default branch, so visitors see this readme.
 - [ ] **The test host** (mekfork `fru-sim-harness`): keep it local, or offer it to mekfork.
 
 ## Not covered

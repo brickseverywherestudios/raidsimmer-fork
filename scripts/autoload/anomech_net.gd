@@ -18,6 +18,9 @@ signal message_received(type: String, message: Dictionary)
 signal host_action(kind: String, action_id: int, position: Vector3, facing: Vector3, targets: Array, packet: Dictionary)
 # The host moved this client's own character: kind "carry" or "teleport", to `position` (FRU-Sim space).
 signal forced_move(kind: String, position: Vector3)
+# The host pushed this client's own character: a knockback away from `from` (FRU-Sim space), or a
+# push along `direction` when `from` is null; `distance` FRU-Sim units over `seconds`.
+signal pushed(from: Variant, direction: Vector3, distance: float, seconds: float)
 
 enum State { OFFLINE, CONNECTING, GREETING, JOINED }
 
@@ -29,6 +32,16 @@ const POSE_REFRESH := 1.0
 const GAP_RETRY_MS := 1000
 const MAX_LOGGED := 5000
 const SECRET_SECTION := "anomech"
+# The Knockback sheet's rows FRU's mechanics use (KnockbackId in AnoMech's FruConstants), as
+# [distance in yalms, speed in yalms/s]. AnoMech's knockback message names a row and a point to
+# be pushed away from (for a row that pushes along the caster's facing, a point behind you).
+const KNOCKBACK_ROWS := {
+	108: [20.0, 40.0],  # Hallowed Wings
+	139: [30.0, 60.0],  # Dark Aero
+	156: [12.0, 20.0],  # Heavenly Strike
+	173: [40.0, 80.0],  # Spirit Taker
+	201: [21.0, 40.0],  # Darkest Dance
+}
 
 var state := State.OFFLINE
 var relay_url := ""
@@ -414,6 +427,9 @@ func _dispatch(type: String, m: Dictionary) -> void:
 		"carry", "teleport":
 			if running and AnoMechWire.role_key(AnoMechWire.parse_role(m.get("Role", -1))) == my_seat():
 				forced_move.emit(type, AnoMechWire.local_to_sim(Vector3(float(m.get("X", 0)), 0, float(m.get("Z", 0)))))
+		"knockback", "push":
+			if running and AnoMechWire.role_key(AnoMechWire.parse_role(m.get("Role", -1))) == my_seat():
+				_on_pushed(type, m)
 		"killed":
 			var killed := AnoMechWire.role_key(AnoMechWire.parse_role(m.get("Role", -1)))
 			var cause := String(m.get("Cause", ""))
@@ -426,6 +442,27 @@ func _dispatch(type: String, m: Dictionary) -> void:
 		_:
 			if RUNS.has(type):
 				_on_run_rolls(type, m)
+
+
+func _on_pushed(type: String, m: Dictionary) -> void:
+	if type == "knockback":
+		var row: Array = KNOCKBACK_ROWS.get(int(m.get("Row", 0)), [])
+		if row.is_empty():
+			if debug_log:
+				print("[AnoMech] knockback row %s isn't known; not moved" % m.get("Row"))
+			return
+		var from := AnoMechWire.local_to_sim(Vector3(float(m.get("SourceX", 0)), 0, float(m.get("SourceZ", 0))))
+		pushed.emit(from, Vector3.ZERO, row[0] * AnoMechWire.SCALE, row[0] / row[1])
+		return
+	# A push takes DurationSeconds when it has one, else Distance / Speed.
+	var distance := clampf(float(m.get("Distance", 0)), 0.0, 200.0)
+	var seconds := float(m.get("DurationSeconds", 0))
+	if seconds <= 0.0:
+		var speed := float(m.get("Speed", 0))
+		if speed <= 0.0:
+			return
+		seconds = distance / speed
+	pushed.emit(null, AnoMechWire.facing_to_sim(float(m.get("Heading", 0))), distance * AnoMechWire.SCALE, seconds)
 
 
 func _on_lobby(m: Dictionary) -> void:

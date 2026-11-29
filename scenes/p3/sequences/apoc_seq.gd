@@ -521,6 +521,9 @@ func start_kb_anim():
 ## 47.6
 # Knockback
 func kb_hit():
+	# The AnoMech host knocks everyone back itself (AnoMechPartySync).
+	if not net_state.is_empty():
+		return
 	var kb_source = v2(oracle.global_position)
 	for key in party:
 		get_char(key).knockback(KB_DIST, kb_source, KB_DURATION)

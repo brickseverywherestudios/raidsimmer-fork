@@ -28,9 +28,20 @@ State as of 2026-11-28. See `ANOMECH.md` for how it works and how to run it.
 
 ## Gaps in the client
 
-- [ ] **The host's knockbacks.** FRU-Sim ignores the host's `knockback`, `push` and `follow`
-      messages for its own character and does its own (Crystallize Time's aero and Hallowed Wings,
-      Apocalypse's Darkest Dance). Check how far apart they land; take the host's where they differ.
+- [x] **The host's knockbacks.** FRU-Sim takes the host's `knockback` and `push` for its own
+      character, and its own are off on the host's runs (see ANOMECH.md for how they differed).
+      The Knockback sheet rows are copied into `AnoMechNet.KNOCKBACK_ROWS`; a row not there isn't
+      applied (logged with `--anomech-debug`).
+- [ ] **The host's `follow`** (a forced chase, such as Confusion's), for when this goes beyond the
+      seven FRU mechanics: none of them sends it, so it's ignored today. The message names a
+      `TargetRole` (a seat) or a `TargetEnemy` (the host's actor id, which FRU-Sim would need to map
+      to its own boss nodes) and a `Speed` in yalms/s; a null target releases the chase. While it
+      holds, walk the player toward the target at that speed with input held, as AnoMech's
+      `ForceFollow` does. Testing it needs a host scenario that sends one.
+- [ ] **A flaky check:** `anomech_pr_test` seed 11 shows the first of its two Paradise Regained
+      casts (40319) at 1.44–1.45s in every run, against FRU-Sim's 1.30 with a 0.15 tolerance, so
+      it fails about half the time on rounding. The second shows at 1.34: the run clock seems
+      ~0.1s ahead before the first ping corrects it. Look at the clock's start, not the tolerance.
 - [ ] **Death in the scene.** The host's deaths are listed, but the character doesn't die or show
       it.
 - [ ] **FRU-Sim's checks about yourself.** On the host's runs all of FRU-Sim's fail checks are

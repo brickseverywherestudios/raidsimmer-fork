@@ -22,6 +22,7 @@ func _ready() -> void:
 	process_physics_priority = 100
 	AnoMechNet.pose_provider = _own_pose
 	AnoMechNet.forced_move.connect(_on_forced_move)
+	AnoMechNet.pushed.connect(_on_pushed)
 
 
 # The host moved this client's own character (a rewind, a teleport).
@@ -35,6 +36,35 @@ func _on_forced_move(kind: String, position: Vector3) -> void:
 	await get_tree().create_timer(CARRY_START).timeout
 	if is_instance_valid(player):
 		player.slide(Vector2(position.x, position.z), CARRY_SECONDS)
+
+
+var _push_tween: Tween
+
+
+# The host's knockback or push of this client's own character: the host decided it, so a
+# knockback immunity FRU-Sim shows doesn't stop it (the host doesn't know of it). AnoMech slides
+# a pushed character easing out from about twice its average speed, and holds its walk meanwhile.
+func _on_pushed(from: Variant, direction: Vector3, distance: float, seconds: float) -> void:
+	var player := get_tree().get_first_node_in_group("player") as PlayableCharacter
+	if player == null:
+		return
+	var start := Vector2(player.global_position.x, player.global_position.z)
+	var along := Vector2(direction.x, direction.z)
+	if from is Vector3:
+		along = start - Vector2(from.x, from.z)
+	if along.length() < 0.001:
+		return
+	var end := start + along.normalized() * distance
+	if _push_tween != null and _push_tween.is_valid():
+		_push_tween.kill()
+	player.reset_movement()
+	player.sliding = true
+	_push_tween = create_tween()
+	_push_tween.tween_property(player, "global_position", Vector3(end.x, 0.0, end.y), maxf(seconds, 0.01)) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_push_tween.finished.connect(func():
+		if is_instance_valid(player):
+			player.sliding = false)
 
 
 func _exit_tree() -> void:

@@ -22,6 +22,7 @@ var player: Node3D
 var failures := []
 var checks := 0
 var sliding_until := -INF
+var pushes := []           # {at, yalms, seconds, from, start, end, landed}: the host's pushes of the player
 
 
 func _ready() -> void:
@@ -52,6 +53,7 @@ func _ready() -> void:
 	AnoMechNet.forced_move.connect(func(kind, position):
 		forced_moves.append({"kind": kind, "at": AnoMechNet.host_clock(), "position": position})
 		sliding_until = AnoMechNet.host_clock() + 3.0)
+	AnoMechNet.pushed.connect(_on_pushed)
 	AnoMechNet.join(args.get("test-relay", "ws://127.0.0.1:7891"), code, "FRU-Sim test", seat)
 
 
@@ -88,6 +90,44 @@ func _on_host_action(kind: String, id: int, position: Vector3, facing: Vector3, 
 		animation_target = AnoMechWire.actor_key(int(p["AnimationTarget"]), AnoMechNet.my_seat())
 	actions.append({"kind": kind, "id": id, "at": AnoMechNet.host_clock(), "position": position, "facing": facing,
 		"targets": targets, "animation_target": animation_target, "cast_time": float(p.get("CastTime", 0.0))})
+
+
+# The host's knockback or push of the player: the spot stops holding it while party sync slides it
+# off, and where it lands is kept.
+func _on_pushed(from: Variant, direction: Vector3, distance: float, push_seconds: float) -> void:
+	var start := Vector2(player.global_position.x, player.global_position.z)
+	var along := start - Vector2(from.x, from.z) if from is Vector3 else Vector2(direction.x, direction.z)
+	var push := {"at": AnoMechNet.host_clock(), "yalms": distance / AnoMechWire.SCALE, "seconds": push_seconds,
+		"from": from, "start": start, "end": start + along.normalized() * distance, "landed": null}
+	pushes.append(push)
+	print("[test] pushed at %.2f: %.1f yalms over %.2fs" % [push["at"], push["yalms"], push_seconds])
+	sliding_until = AnoMechNet.host_clock() + push_seconds + 0.6
+	get_tree().create_timer(push_seconds + 0.3).timeout.connect(func():
+		push["landed"] = Vector2(player.global_position.x, player.global_position.z))
+
+
+## The host's pushes of the player against `wanted` ({at, yalms, what}, in time order): each as far
+## and when (TIME_TOLERANCE) it should be, and the player slid all the way, and no further.
+func check_pushes(wanted: Array) -> void:
+	expect(pushes.size() == wanted.size(), "pushed %d times, wanted %s" % [pushes.size(), wanted.map(func(w): return w["what"])])
+	for i in mini(pushes.size(), wanted.size()):
+		var p: Dictionary = pushes[i]
+		var w: Dictionary = wanted[i]
+		expect(absf(p["yalms"] - w["yalms"]) < 0.05, "%s pushed %.2f yalms, wanted %.1f" % [w["what"], p["yalms"], w["yalms"]])
+		expect(absf(p["at"] - w["at"]) < TIME_TOLERANCE, "%s pushed at %.2f, wanted %.2f" % [w["what"], p["at"], w["at"]])
+	for p in pushes:
+		var off: float = INF if p["landed"] == null else p["landed"].distance_to(p["end"]) / AnoMechWire.SCALE
+		expect(off < 0.1, "pushed at %.2f: landed %.2f yalms from where it's pushed to" % [p["at"], off])
+
+
+## The host's Spirit Taker `hits` push the others it hits 40 yalms, 0.88s after its hit (its damage
+## delay, from the effect, though it has a cast).
+func spirit_taker_pushes(hits: Array, target: String) -> Array:
+	var wanted := []
+	for a in hits:
+		if seat in a["targets"] and seat != target:
+			wanted.append({"at": a["at"] + 0.88, "yalms": 40.0, "what": "Spirit Taker"})
+	return wanted
 
 
 ## Where the player stands at host clock `t`, in FRU-Sim space.

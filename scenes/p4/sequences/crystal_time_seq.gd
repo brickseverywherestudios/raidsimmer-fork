@@ -416,6 +416,9 @@ func move_puddle_dodge():
 # Knockback movement starts (1s duration).
 # HG 2 Tele
 func aero_knockback():
+	# The AnoMech host knocks everyone back itself (AnoMechPartySync).
+	if not net_state.is_empty():
+		return
 	for pc: PlayableCharacter in kb_targets:
 		pc.knockback(AERO_KNOCKBACK_DISTANCE, kb_targets[pc], AERO_KNOCKBACK_TIME)
 
@@ -782,6 +785,8 @@ func knockback_2_hit():
 
 
 func ct_knockback(kb_vector: Vector2):
+	if not net_state.is_empty():
+		return
 	for key in party_ct:
 		var pc: PlayableCharacter = get_char(key)
 		pc.kb_slide(v2(pc.global_position) + kb_vector, WINGS_SLIDE_TIME)

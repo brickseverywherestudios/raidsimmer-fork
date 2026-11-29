@@ -165,6 +165,22 @@ func check() -> void:
 	expect(knockbacks.size() == 2, "two Hallowed Wings: %d" % knockbacks.size())
 	for i in mini(knockbacks.size(), 2):
 		expect_time(knockbacks[i]["at"] - ACTION_EFFECT_OFFSET, cues["knockback_%d_hit" % (i + 1)][0], "Hallowed Wings %d" % (i + 1))
+
+	# The host's pushes of the player: a Dark Aero's (if it stood by one it doesn't hold) 30 yalms
+	# 0.81s after its hit, Spirit Taker's, and each Hallowed Wings' 20 yalms 1.36s after it decides it.
+	var wanted := []
+	var my_ct := ""
+	for key in s["party_ct"]:
+		if s["party_ct"][key] == seat:
+			my_ct = key
+	for a in host([DARK_AERO]):
+		if seat in a["targets"] and not my_ct.begins_with("r_aero"):
+			wanted.append({"at": a["at"] + 0.81, "yalms": 30.0, "what": "Dark Aero"})
+	wanted.append_array(spirit_taker_pushes(spirit, s["jump_target"]))
+	for k in knockbacks:
+		wanted.append({"at": k["at"] - ACTION_EFFECT_OFFSET + 1.36, "yalms": 20.0, "what": "Hallowed Wings"})
+	wanted.sort_custom(func(a, b): return a["at"] < b["at"])
+	check_pushes(wanted)
 	for pair in [[AKH_MORN_USURPER, "t1"], [AKH_MORN_ORACLE, "t2"]]:
 		var hits := host([pair[0]])
 		expect(hits.size() == 4 and holders(hits).all(func(k): return k == pair[1]), "Akh Morn %d on %s" % [pair[0], pair[1]])

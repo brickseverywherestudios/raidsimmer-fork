@@ -91,8 +91,16 @@ func check() -> void:
 	var dance_drawn := drawn.filter(func(d): return d["id"] == AnoMechApocalypse.DARKEST_DANCE).size()
 	expect(dance.size() == 1 and dance_drawn == dance[0]["targets"].size(), "Darkest Dance drawn on %d" % dance_drawn)
 	expect(landings > 0, "the host said where Darkest Dance lands")
+	var wanted := spirit_taker_pushes(spirit, s["spirit_target"])
 	for a in host([DARKEST_DANCE_KNOCKBACK]):
 		expect_time(a["at"], cues["kb_hit"][0], "Darkest Dance knockback")
+		# It pushes everyone 21 yalms away from the Oracle, 0.82s after its hit.
+		wanted.append({"at": a["at"] + 0.82, "yalms": 21.0, "what": "Darkest Dance", "from": a["position"]})
+	check_pushes(wanted)
+	for p in pushes.filter(func(p): return absf(p["yalms"] - 21.0) < 0.05):
+		var oracle: Vector3 = wanted.back()["from"]
+		expect(Vector2(oracle.x, oracle.z).distance_to(Vector2(p["from"].x, p["from"].z)) / AnoMechWire.SCALE < 0.3,
+			"Darkest Dance pushes away from the Oracle")
 
 
 var landings := 0

@@ -6,6 +6,22 @@ position and shows the other seats where the host has them: other players from t
 host's bots from its movement packets. When the host moves your character (a rewind, a teleport),
 FRU-Sim moves it too.
 
+Knockbacks are the host's too. On its runs FRU-Sim's own knockbacks (Apocalypse's Darkest Dance,
+Crystallize Time's Dark Aero and Hallowed Wings) are off, and when the host knocks your character
+back (by a row of the game's Knockback sheet, away from a point) or pushes it (along a heading),
+FRU-Sim slides it there as AnoMech does: as far, as fast, easing out, your walk held meanwhile.
+That also brings in the one FRU-Sim never had, Spirit Taker's 40-yalm push of whoever stands by
+its target. The host decides who's knocked back, so a knockback immunity FRU-Sim shows doesn't
+stop it. Each lands on the host's time, a little after the hit decides it, where FRU-Sim's own
+moved with the hit; their sizes differed too:
+
+| Knockback | FRU-Sim's own | The host's |
+| --- | --- | --- |
+| Darkest Dance | 20.6y over 0.7s, with the hit | 21y over 0.53s, 0.82s after it |
+| Dark Aero | 29.0y over 1.0s | 30y over 0.5s, 0.81s after it |
+| Hallowed Wings | 19.7y over 1.0s, with the hit | 20y over 0.5s, 1.36s after it's decided |
+| Spirit Taker | none | 40y over 0.5s, 0.88s after it |
+
 When the host starts a mechanic FRU-Sim knows, FRU-Sim opens that mechanic in your seat and plays
 it on the host's rolls and clock: every mechanic FRU-Sim has, which are **P2 Light Rampant**, **P3
 Ultimate Relativity**, **P3 Apocalypse**, **P4 Darklit Dragonsong**, **P4 Crystallize Time**,

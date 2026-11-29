@@ -81,6 +81,8 @@ func check() -> void:
 
 	var spirit := host([AnoMechDarklit.SPIRIT_TAKER])
 	expect(holders(spirit) == [s["spirit_jump_target"]], "Spirit Taker on %s, FRU-Sim %s" % [holders(spirit), s["spirit_jump_target"]])
+	# Spirit Taker pushes the others it hits; nothing else in Darklit moves the player.
+	check_pushes(spirit_taker_pushes(spirit, s["spirit_jump_target"]))
 	for pair in [[[AnoMechDarklit.PATH_OF_LIGHT], "Path of Light", 4], [[AnoMechDarklit.SPIRIT_TAKER], "Spirit Taker", 1],
 			[[AnoMechDarklit.SOMBER_DANCE_FAR], "Somber Dance (far)", 1], [[AnoMechDarklit.SOMBER_DANCE_NEAR], "Somber Dance (near)", 1]]:
 		var hits := host(pair[0])

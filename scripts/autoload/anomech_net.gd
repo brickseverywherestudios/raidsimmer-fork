@@ -22,7 +22,9 @@ signal forced_move(kind: String, position: Vector3)
 # push along `direction` when `from` is null; `distance` FRU-Sim units over `seconds`.
 signal pushed(from: Variant, direction: Vector3, distance: float, seconds: float)
 
-enum State { OFFLINE, CONNECTING, GREETING, JOINED }
+# RECONNECTING: the connection dropped after joining, and it's being made again. The seat, the
+# stream and the arena are kept meanwhile, as AnoMech's own peers keep theirs.
+enum State { OFFLINE, CONNECTING, GREETING, JOINED, RECONNECTING }
 
 const CLIENT_VERSION := "ffxiv-raidsimmer-0.1"
 # A peer can't vouch for AnoMech's build checksum; "unknown" is what the host lets through.
@@ -32,6 +34,13 @@ const POSE_REFRESH := 1.0
 const GAP_RETRY_MS := 1000
 const MAX_LOGGED := 5000
 const SECRET_SECTION := "anomech"
+# After a dropped connection, the waits before each try to make it again (the last repeats), as
+# AnoMech's own reconnect loop, a little quicker to start; given up after RECONNECT_GIVE_UP_MS.
+const RECONNECT_BACKOFF_MS := [1000, 2000, 4000, 8000, 15000]
+const RECONNECT_GIVE_UP_MS := 3 * 60 * 1000
+# The host pings every 2s; a connection the relay has sent nothing on for this long is dead,
+# even if the socket hasn't noticed (a half-open TCP connection after a network change).
+const SILENT_TIMEOUT_MS := 10000
 # The Knockback sheet's rows FRU's mechanics use (KnockbackId in AnoMech's FruConstants), as
 # [distance in yalms, speed in yalms/s]. AnoMech's knockback message names a row and a point to
 # be pushed away from (for a row that pushes along the caster's facing, a point behind you).
@@ -75,8 +84,13 @@ var seat_poses := {}
 # player in FRU-Sim space, or {} when there's nobody to send.
 var pose_provider: Callable
 
-var _socket: WebSocketPeer
-var _last_socket_state := WebSocketPeer.STATE_CLOSED
+var _socket: AnoMechSocket
+var _greeted := false
+# Sockets closing, kept until their threads end.
+var _closing_sockets: Array = []
+var reconnect_attempt := 0
+var _reconnect_due_ms := -1
+var _reconnect_since_ms := -1
 var _epoch := 0
 var _sent := 0
 var _log: Array = []      # [seq, message] this client numbered, until the host has them
@@ -87,6 +101,7 @@ var _gap_asked_ms := -GAP_RETRY_MS
 var _pose_timer := 0.0
 var _last_pose := {}
 var _last_pose_ms := 0
+var _last_pose_moving := false
 var _logged_types := {}
 var debug_log := false
 
@@ -117,36 +132,50 @@ func join(url: String, code: String, name: String, seat: String = "") -> void:
 	session_code = code.strip_edges().to_upper()
 	display_name = name.strip_edges().substr(0, 32) if name.strip_edges() != "" else display_name
 	wanted_seat = seat if seat in AnoMechWire.ROLE_KEYS else _selected_seat()
-	var secret := AnoMechWire.relay_credential(_install_secret(), relay_url)
-	_socket = WebSocketPeer.new()
-	_socket.inbound_buffer_size = 4 * 1024 * 1024
-	_socket.handshake_headers = PackedStringArray([
-		"X-AnoMech-Peer-Secret: " + secret,
-		"X-AnoMech-Protocol: %d" % AnoMechWire.PROTOCOL_VERSION,
-	])
-	var url_full := "%s/session/%s" % [AnoMechWire.socket_base(relay_url), session_code]
-	var err := _socket.connect_to_url(url_full)
-	if err != OK:
-		_set_status("Couldn't reach %s (error %d)" % [relay_url, err])
-		_socket = null
-		return
 	_epoch = (randi() << 20) ^ randi()
 	_epoch = absi(_epoch) % (1 << 50) + 1
 	_sent = 0
 	_log.clear()
 	_host_started = false
 	_host_received = 0
+	reconnect_attempt = 0
+	_reconnect_due_ms = -1
+	_reconnect_since_ms = -1
 	state = State.CONNECTING
 	_set_status("Connecting to %s..." % relay_url)
+	_open_socket()
+
+
+# The same identity every time (the relay derives it from the install's secret), so a reconnect
+# comes back as the same peer, and the host gives it back its seat.
+func _open_socket() -> void:
+	var secret := AnoMechWire.relay_credential(_install_secret(), relay_url)
+	_socket = AnoMechSocket.new()
+	_greeted = false
+	_socket.set_stream(my_peer_id, _epoch, _sent, _host_started, _host_received)
+	_socket.start("%s/session/%s" % [AnoMechWire.socket_base(relay_url), session_code], PackedStringArray([
+		"X-AnoMech-Peer-Secret: " + secret,
+		"X-AnoMech-Protocol: %d" % AnoMechWire.PROTOCOL_VERSION,
+	]))
+
+
+func _close_socket() -> void:
+	if _socket == null:
+		return
+	_socket.close()
+	_closing_sockets.append(_socket)
+	_socket = null
 
 
 func leave() -> void:
 	if _socket != null:
 		if state == State.JOINED and my_peer_id != "":
 			_send({"t": "sessionEnded", "PeerId": my_peer_id})
-		_socket.close(1000, "left")
-	_socket = null
+		_close_socket()
 	state = State.OFFLINE
+	reconnect_attempt = 0
+	_reconnect_due_ms = -1
+	_reconnect_since_ms = -1
 	claimed_by.clear()
 	names.clear()
 	seat_poses.clear()
@@ -159,6 +188,11 @@ func leave() -> void:
 
 func is_joined() -> bool:
 	return state == State.JOINED
+
+
+## Joined, or making a dropped connection again: the seat is still this client's.
+func in_session() -> bool:
+	return state == State.JOINED or state == State.RECONNECTING
 
 
 func my_seat() -> String:
@@ -213,37 +247,107 @@ func _now_ms() -> int:
 # ---- Socket -------------------------------------------------------------------
 
 func _process(delta: float) -> void:
-	if _socket == null:
-		return
-	_socket.poll()
-	var socket_state := _socket.get_ready_state()
-	if socket_state != _last_socket_state:
-		_last_socket_state = socket_state
-		if socket_state == WebSocketPeer.STATE_OPEN and state == State.CONNECTING:
-			state = State.GREETING
-			_set_status("Connected, waiting for the relay's greeting...")
-	if socket_state == WebSocketPeer.STATE_CLOSED:
-		var reason := _socket.get_close_reason()
-		_socket = null
-		var was := state
-		state = State.OFFLINE
-		entered = false
-		running = false
-		_set_status("Disconnected" + (": " + reason if reason != "" else "") if was != State.CONNECTING
-			else "Couldn't connect to %s%s" % [relay_url, ": " + reason if reason != "" else ""])
-		_forget_host_setup()
-		return
-	while _socket != null and _socket.get_available_packet_count() > 0:
-		var packet := _socket.get_packet()
-		if state == State.GREETING:
-			_on_greeting(packet.get_string_from_utf8())
-		else:
-			_on_frame(packet)
-	if state == State.JOINED:
+	_reap_sockets()
+	if state == State.RECONNECTING and _socket == null and _reconnect_due_ms >= 0 and _now_ms() >= _reconnect_due_ms:
+		_reconnect_due_ms = -1
+		_set_status("Reconnecting to %s (attempt %d)..." % [relay_url, reconnect_attempt + 1])
+		_open_socket()
+	if _socket != null:
+		_drain_socket()
+	if _socket != null and _greeted and _now_ms() - _socket.last_heard_ms() > SILENT_TIMEOUT_MS:
+		_set_status("No word from %s for %ds" % [relay_url, SILENT_TIMEOUT_MS / 1000])
+		_close_socket()
+		_on_socket_closed(-1, "nothing heard for %ds" % (SILENT_TIMEOUT_MS / 1000), true)
+	if in_session():
 		_attach_party_sync()
 		_preload_run_scenes()
 		_open_lobby_scene()
+	if state == State.JOINED:
 		_tick_pose(delta)
+	if _socket != null:
+		_socket.set_stream(my_peer_id, _epoch, _sent, _host_started, _host_received)
+
+
+func _drain_socket() -> void:
+	var items := _socket.take()
+	for i in items.size():
+		var item: Dictionary = items[i]
+		match item["kind"]:
+			"open":
+				if state == State.CONNECTING:
+					state = State.GREETING
+					_set_status("Connected, waiting for the relay's greeting...")
+			"greeting":
+				_greeted = true
+				_on_greeting(item["text"])
+			"frame":
+				# Poses only say where everyone is now: of several that queued up, the last will do.
+				if _is_roles(item) and i + 1 < items.size() and _is_roles(items[i + 1]):
+					continue
+				_on_frame(item)
+			"closed":
+				_close_socket()
+				_on_socket_closed(int(item["code"]), String(item["reason"]), bool(item["opened"]))
+		if _socket == null:
+			return
+
+
+static func _is_roles(item: Dictionary) -> bool:
+	return item.get("kind") == "frame" and item["message"] is Dictionary and item["message"].get("t") == "rolesSnapshot"
+
+
+func _reap_sockets() -> void:
+	for socket in _closing_sockets.duplicate():
+		if socket.finished():
+			socket.wait()
+			_closing_sockets.erase(socket)
+
+
+# Quitting: the host hears this client has gone, and the socket's thread is waited for. Not
+# leave(), which would open the main menu on the way out.
+func _exit_tree() -> void:
+	if _socket != null and state == State.JOINED and my_peer_id != "":
+		_send({"t": "sessionEnded", "PeerId": my_peer_id})
+	_close_socket()
+	for socket in _closing_sockets:
+		socket.wait()
+	_closing_sockets.clear()
+
+
+# Once joined, a dropped connection is made again, keeping the seat, the stream and the arena;
+# before that (a wrong code, a relay that's down), it's reported and left.
+func _on_socket_closed(code: int, reason: String, opened: bool) -> void:
+	var why := (": " + reason) if reason != "" else ""
+	if state == State.JOINED or state == State.RECONNECTING:
+		if state == State.JOINED:
+			_reconnect_since_ms = _now_ms()
+			reconnect_attempt = 0
+			print("[AnoMech] connection lost (code %d%s)" % [code, why])
+		else:
+			reconnect_attempt += 1
+		if _now_ms() - _reconnect_since_ms > RECONNECT_GIVE_UP_MS:
+			_give_up("Disconnected, and couldn't reconnect" + why)
+			return
+		state = State.RECONNECTING
+		var wait: int = RECONNECT_BACKOFF_MS[mini(reconnect_attempt, RECONNECT_BACKOFF_MS.size() - 1)]
+		_reconnect_due_ms = _now_ms() + wait
+		_set_status("Connection lost%s; reconnecting in %ds..." % [why, ceili(wait / 1000.0)])
+		return
+	var was := state
+	_give_up("Disconnected" + why if was != State.CONNECTING and opened
+		else "Couldn't connect to %s%s" % [relay_url, why])
+
+
+func _give_up(text: String) -> void:
+	_close_socket()
+	state = State.OFFLINE
+	entered = false
+	running = false
+	reconnect_attempt = 0
+	_reconnect_due_ms = -1
+	_reconnect_since_ms = -1
+	_set_status(text)
+	_forget_host_setup()
 
 
 var _synced_scene: Node
@@ -275,9 +379,16 @@ func _on_greeting(json: String) -> void:
 		return
 	capabilities = greeting.get("capabilities", [])
 	my_peer_id = String(greeting["peerid"]).to_lower()
+	var rejoined := state == State.RECONNECTING
 	state = State.JOINED
-	_set_status("Joined session %s, saying hello..." % session_code)
+	reconnect_attempt = 0
+	_reconnect_since_ms = -1
+	_set_status(("Reconnected to session %s, saying hello..." if rejoined else "Joined session %s, saying hello...") % session_code)
+	# The hello carries this client's stream as it stands, so the host resends what it missed
+	# and asks for what it did.
 	_send_hello()
+	if rejoined:
+		lobby_changed.emit()
 
 
 func _send_hello() -> void:
@@ -288,13 +399,14 @@ func _send_hello() -> void:
 	})
 
 
-func _on_frame(frame: PackedByteArray) -> void:
-	var envelope := AnoMechWire.open_envelope(frame)
-	if envelope.is_empty():
-		return
-	var message = JSON.parse_string(envelope["json"])
+# A frame AnoMechSocket has opened and parsed: {envelope, message, at, ponged}.
+func _on_frame(item: Dictionary) -> void:
+	var envelope: Dictionary = item["envelope"]
+	var message = item["message"]
 	if not (message is Dictionary):
 		return
+	_frame_at_ms = int(item["at"])
+	_frame_ponged = bool(item["ponged"])
 	var type: String = message.get("t", "")
 	if type == "relayNotice":
 		_set_status("Relay: %s" % message.get("Text", message.get("Message", envelope["json"])))
@@ -310,6 +422,13 @@ func _on_frame(frame: PackedByteArray) -> void:
 		return
 	_dispatch(type, message)
 	message_received.emit(type, message)
+
+
+# When the frame being handled arrived, by Time.get_ticks_msec(), and whether AnoMechSocket has
+# already answered it (a ping). Clocks and poses are stamped with its arrival, not with when the
+# main thread got to it, so a stalled frame doesn't put the host's clock or a seat behind.
+var _frame_at_ms := 0
+var _frame_ponged := false
 
 
 # A numbered host message is taken only as the next one; a later one asks for the gap.
@@ -345,7 +464,7 @@ func _send(message: Dictionary) -> void:
 
 
 func _transmit(message: Dictionary) -> void:
-	if _socket != null and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+	if _socket != null and _socket.is_open():
 		_socket.send_text(AnoMechWire.encode(message))
 
 
@@ -388,8 +507,9 @@ func _dispatch(type: String, m: Dictionary) -> void:
 				_host_started = true
 				_host_received = maxi(_host_received, int(m.get("Next", 0)) - 1)
 		"ping":
-			_transmit({"t": "pong", "PeerId": my_peer_id, "SentAtMs": int(m.get("SentAtMs", 0)),
-				"StreamEpoch": _epoch, "StreamSent": _sent, "StreamReceived": _host_received if _host_started else -1})
+			if not _frame_ponged:
+				_transmit({"t": "pong", "PeerId": my_peer_id, "SentAtMs": int(m.get("SentAtMs", 0)),
+					"StreamEpoch": _epoch, "StreamSent": _sent, "StreamReceived": _host_received if _host_started else -1})
 			for cursor in m.get("StreamReceived", []):
 				if cursor is Dictionary and String(cursor.get("PeerId", "")).to_lower() == my_peer_id \
 						and int(cursor.get("Epoch", 0)) == _epoch:
@@ -398,7 +518,7 @@ func _dispatch(type: String, m: Dictionary) -> void:
 				_ask_gap()
 			if running and m.get("Clock") is Dictionary:
 				run_clock = m["Clock"]
-				_run_clock_ms = _now_ms()
+				_run_clock_ms = _frame_at_ms
 		"lobby":
 			_on_lobby(m)
 		"startCheck":
@@ -415,7 +535,7 @@ func _dispatch(type: String, m: Dictionary) -> void:
 		"start":
 			running = true
 			run_clock = m.get("Clock", {}) if m.get("Clock") is Dictionary else {}
-			_run_clock_ms = _now_ms()
+			_run_clock_ms = _frame_at_ms
 			_pending_run = {}
 			run_started.emit(run_clock)
 		"end":
@@ -497,7 +617,7 @@ func _on_lobby(m: Dictionary) -> void:
 
 
 func _on_roles(roles: Array) -> void:
-	var now := _now_ms()
+	var now := _frame_at_ms
 	for r in roles:
 		if not (r is Dictionary):
 			continue
@@ -512,9 +632,13 @@ func _on_roles(roles: Array) -> void:
 		}
 
 
+# Moves closer together than this came in together.
+const MIN_MOVE_GAP := 0.02
+
+
 # The host's bots go out as movement packets for their seat's actor.
 func _on_packets(packets: Array) -> void:
-	var now := _now_ms()
+	var now := _frame_at_ms
 	for p in packets:
 		if p is Dictionary and p.get("k", "") in ["cast", "effect"]:
 			_on_action(p)
@@ -526,10 +650,17 @@ func _on_packets(packets: Array) -> void:
 			continue
 		var previous: Dictionary = seat_poses.get(key, {})
 		var position := AnoMechWire.to_sim(Vector3(p.get("X", 0), p.get("Y", 0), p.get("Z", 0)))
+		# Its velocity from the last two moves; moves that arrived together (a burst after a stall)
+		# say nothing about how fast it goes, so they keep the one it had.
 		var velocity := Vector3.ZERO
-		if p.get("k") == "move" and not previous.is_empty() and now > int(previous["at"]):
-			velocity = (position - previous["position"]) / ((now - int(previous["at"])) / 1000.0)
-			velocity = velocity.limit_length(AnoMechWire.SCALE * 20.0)
+		if p.get("k") == "move" and not previous.is_empty():
+			var seconds := (now - int(previous["at"])) / 1000.0
+			if seconds >= MIN_MOVE_GAP:
+				velocity = ((position - previous["position"]) / seconds).limit_length(AnoMechWire.SCALE * 20.0)
+			elif position.is_equal_approx(previous["position"]):
+				velocity = Vector3.ZERO
+			else:
+				velocity = previous["velocity"]
 		seat_poses[key] = {
 			"position": position, "velocity": velocity,
 			"facing": AnoMechWire.facing_to_sim(float(p.get("Rotation", 0))),
@@ -555,13 +686,18 @@ func _on_action(p: Dictionary) -> void:
 func _tick_pose(delta: float) -> void:
 	if my_seat() == "" or not pose_provider.is_valid():
 		return
-	_pose_timer += delta
-	if _pose_timer < POSE_INTERVAL:
-		return
-	_pose_timer = 0.0
+	# Kept as a remainder, not reset, so it really is 30 a second at any frame rate (reset, 60fps
+	# sent every third frame: 20 a second).
+	_pose_timer = minf(_pose_timer + delta, POSE_INTERVAL * 2.0)
 	var pose: Dictionary = pose_provider.call()
 	if pose.is_empty():
 		return
+	# Starting or stopping goes out at once: it's what the others notice late.
+	var moving: bool = pose.get("velocity", Vector3.ZERO).length() > 0.01
+	if _pose_timer < POSE_INTERVAL and moving == _last_pose_moving:
+		return
+	_pose_timer = maxf(_pose_timer - POSE_INTERVAL, 0.0)
+	_last_pose_moving = moving
 	var local := AnoMechWire.sim_to_local(pose["position"])
 	var velocity := AnoMechWire.velocity_to_world(pose.get("velocity", Vector3.ZERO))
 	var message := {
@@ -601,7 +737,7 @@ var _run_scene := ""
 
 
 func holds_seat() -> bool:
-	return is_joined() and my_seat() != ""
+	return in_session() and my_seat() != ""
 
 
 ## The host's run clock now, or NAN outside a run. Its Clock already includes the host's frame.

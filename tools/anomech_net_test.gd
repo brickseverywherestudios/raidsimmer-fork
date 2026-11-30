@@ -4,7 +4,9 @@
 ## Headless check of AnoMechNet against a live AnoMech host. Walks a circle in its seat and exits
 ## 0 once it has been seated, entered a run and seen the host's seats move.
 ##   godot --headless --path . res://tools/anomech_net_test.tscn -- --test-relay=ws://127.0.0.1:7891
-##       --test-code=ABC234 [--test-seat=r2] [--test-seconds=40]
+##       --test-code=ABC234 [--test-seat=r2] [--test-seconds=40] [--test-stall=6]
+## --test-stall=S holds the main thread still for S seconds once a run has started, as a cold scene
+## load does: the connection should live through it (the socket has its own thread).
 extends Node
 
 var seconds := 40.0
@@ -23,6 +25,7 @@ func _ready() -> void:
 		var pair: PackedStringArray = arg.trim_prefix("--").split("=", true, 1)
 		args[pair[0]] = pair[1] if pair.size() > 1 else ""
 	seconds = float(args.get("test-seconds", "40"))
+	stall_seconds = float(args.get("test-stall", "0"))
 	var code: String = args.get("test-code", "")
 	if code == "" and args.has("test-code-file"):
 		code = FileAccess.get_file_as_string(args["test-code-file"]).strip_edges()
@@ -54,6 +57,7 @@ func _ready() -> void:
 
 
 var fail_list := Node.new()
+var stall_seconds := 0.0
 var expect_kills := false
 var own_before := {}
 var followed := {"role": 0, "seq": 0, "frames": 0}
@@ -109,6 +113,11 @@ func _pose() -> Dictionary:
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	if stall_seconds > 0.0 and AnoMechNet.running:
+		print("[test] stalling the main thread for %.1fs" % stall_seconds)
+		OS.delay_msec(int(stall_seconds * 1000))
+		stall_seconds = 0.0
+		print("[test] stall over; %s" % AnoMechNet.status_text)
 	if arena_player != null:
 		_walk_arena_player()
 		if AnoMechNet.entered:

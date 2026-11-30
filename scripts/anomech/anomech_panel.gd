@@ -201,6 +201,11 @@ static func summary_lines() -> Dictionary:
 		AnoMechNet.State.CONNECTING, AnoMechNet.State.GREETING:
 			return {"lines": ["Connecting to %s..." % server, "Session: %s" % AnoMechNet.session_code],
 				"color": WAITING_COLOR}
+		AnoMechNet.State.RECONNECTING:
+			var held := AnoMechNet.my_seat()
+			return {"lines": ["Role: %s (kept)" % Global.ROLE_NAMES.get(held, "none yet"),
+				"Connection lost, reconnecting to %s..." % server,
+				"Session: %s" % AnoMechNet.session_code], "color": WAITING_COLOR}
 	var seat := AnoMechNet.my_seat()
 	var role := "Role: %s" % Global.ROLE_NAMES[seat] if seat != "" \
 		else "Role: none yet (asked for %s)" % Global.ROLE_NAMES.get(AnoMechNet.wanted_seat, "?")

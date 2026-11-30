@@ -149,6 +149,18 @@ ffxiv-raidsimmer.exe -- --anomech-relay=wss://starchild.astral.net --anomech-cod
 
 Add `--anomech-debug` to print the first message of each type.
 
+### Connection
+
+The connection to the relay runs on a thread of its own: it's read, and the host's pings answered,
+even while the game's main thread is held up (a mechanic's scene loading cold takes seconds), so
+the host doesn't see your ping jump and the relay doesn't give up sending to you. If the connection
+drops once you've joined, it's made again by itself (after 1s, then 2, 4, 8 and every 15s, for up
+to three minutes), as the same player: your seat, the arena and any run under way are kept, and
+the host resends what you missed. The status under the button says "reconnecting" meanwhile. A
+connection the relay has sent nothing on for 10s (the host pings every 2s) counts as dropped.
+Others' characters walk smoothly toward where their updates put them instead of jumping to each
+one, and are put there at once if more than 15 yalms off (a teleport, a rewind).
+
 ## Running from source with a release's art
 
 This repository has no `assets/`; a release build's `.pck` has them. A release pack can't be

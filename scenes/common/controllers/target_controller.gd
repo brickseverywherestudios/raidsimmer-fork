@@ -23,7 +23,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	if Input.is_action_just_pressed("tab"):
+	if Input.is_action_just_pressed("tab") and not Global.is_typing():
 		tab_target()
 
 

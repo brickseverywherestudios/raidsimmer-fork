@@ -128,8 +128,11 @@ player. A cast with a bar is drawn from its start, with FRU-Sim's fail check as 
 ## Joining
 
 Click **Multiplayer** at the top of the screen (beside the role select), or press **F9**, enter
-the host's session code, a name, your seat and the server (default `wss://starchild.astral.net`),
-then **Join**. The seat offered is the role you're playing.
+the host's session code, a display name, your seat and the server (default
+`wss://starchild.astral.net`), then **Join**. The seat offered is the role you're playing. The
+display name (up to 32 characters, remembered between runs) is what the AnoMech players see for
+you in the host's party list and lobby. It can be changed while seated: press Enter or click away,
+and it's sent to the host again in a `hello`, which AnoMech takes as a resume of the same stream.
 
 While you hold a seat, the dropdowns along the top are the host's and locked: the role is your
 seat; the mechanic (and Pandora's part) the host's selected scenario; the strat its AI (NA as

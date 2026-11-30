@@ -52,7 +52,12 @@ func _ready() -> void:
 	var config := ConfigFile.new()
 	config.load(CONFIG_PATH)
 	_code = _field(grid, "Session code", "", "The code your host gives you")
-	_name = _field(grid, "Your name", config.get_value("anomech", "name", "ffxiv-raidsimmer player"), "")
+	_name = _field(grid, "Display name", config.get_value("anomech", "name", ""),
+		"The name the AnoMech players see for you")
+	_name.max_length = AnoMechNet.MAX_NAME_LENGTH
+	# Can be changed while seated too: Enter, or clicking away, sends it.
+	_name.text_submitted.connect(func(_text): _apply_name(); _name.release_focus())
+	_name.focus_exited.connect(_apply_name)
 	_seat = OptionButton.new()
 	for key in AnoMechWire.ROLE_KEYS:
 		_seat.add_item(Global.ROLE_NAMES[key])
@@ -122,6 +127,16 @@ func _label(grid: GridContainer, text: String) -> void:
 	grid.add_child(label)
 
 
+# Clicking anywhere outside the panel hands the keyboard back to the game; otherwise a field
+# you'd typed in would keep taking your movement keys.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and _panel != null:
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus != null and _panel.is_ancestor_of(focus) \
+				and not (_panel.visible and _panel.get_global_rect().has_point(event.position)):
+			focus.release_focus()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == TOGGLE_KEY:
 		_toggle_panel()
@@ -147,10 +162,23 @@ func _on_button() -> void:
 	var config := ConfigFile.new()
 	config.load(CONFIG_PATH)
 	config.set_value("anomech", "relay", _relay.text.strip_edges())
-	config.set_value("anomech", "name", _name.text.strip_edges())
+	config.set_value("anomech", "name", AnoMechNet.clean_name(_name.text))
 	config.save(CONFIG_PATH)
 	AnoMechNet.join(_relay.text, _code.text, _name.text, AnoMechWire.ROLE_KEYS[_seat.selected])
 	_button.release_focus()
+
+
+# A new display name, remembered, and sent to the host if you're in its session.
+func _apply_name() -> void:
+	var name := AnoMechNet.clean_name(_name.text)
+	if name == "":
+		return
+	var config := ConfigFile.new()
+	config.load(CONFIG_PATH)
+	config.set_value("anomech", "name", name)
+	config.save(CONFIG_PATH)
+	if AnoMechNet.state != AnoMechNet.State.OFFLINE:
+		AnoMechNet.set_display_name(name)
 
 
 # What the run is doing changes without a status message (a run starting or ending), so the
@@ -167,14 +195,15 @@ func _refresh() -> void:
 		return
 	_button.text = "Join" if AnoMechNet.state == AnoMechNet.State.OFFLINE else "Leave"
 	# What you joined with can only change by leaving first, and is shown as it is (a join from
-	# the command line never went through these fields).
+	# the command line never went through these fields); the display name can change any time.
 	var offline := AnoMechNet.state == AnoMechNet.State.OFFLINE
-	for edit in [_code, _name, _relay]:
+	for edit in [_code, _relay]:
 		edit.editable = offline
 	_seat.disabled = not offline
 	if not offline:
 		_code.text = AnoMechNet.session_code
-		_name.text = AnoMechNet.display_name
+		if not _name.has_focus():
+			_name.text = AnoMechNet.display_name
 		_relay.text = AnoMechNet.relay_url
 		var seat := AnoMechNet.my_seat()
 		var index := AnoMechWire.ROLE_KEYS.find(seat if seat != "" else AnoMechNet.wanted_seat)

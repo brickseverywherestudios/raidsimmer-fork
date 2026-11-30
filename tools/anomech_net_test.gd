@@ -5,6 +5,7 @@
 ## 0 once it has been seated, entered a run and seen the host's seats move.
 ##   godot --headless --path . res://tools/anomech_net_test.tscn -- --test-relay=ws://127.0.0.1:7891
 ##       --test-code=ABC234 [--test-seat=r2] [--test-seconds=40] [--test-stall=6]
+## --test-rename=NAME changes the display name to NAME once a run has started.
 ## --test-stall=S holds the main thread still for S seconds once a run has started, as a cold scene
 ## load does: the connection should live through it (the socket has its own thread).
 extends Node
@@ -26,6 +27,7 @@ func _ready() -> void:
 		args[pair[0]] = pair[1] if pair.size() > 1 else ""
 	seconds = float(args.get("test-seconds", "40"))
 	stall_seconds = float(args.get("test-stall", "0"))
+	rename_to = args.get("test-rename", "")
 	var code: String = args.get("test-code", "")
 	if code == "" and args.has("test-code-file"):
 		code = FileAccess.get_file_as_string(args["test-code-file"]).strip_edges()
@@ -58,6 +60,7 @@ func _ready() -> void:
 
 var fail_list := Node.new()
 var stall_seconds := 0.0
+var rename_to := ""
 var expect_kills := false
 var own_before := {}
 var followed := {"role": 0, "seq": 0, "frames": 0}
@@ -113,6 +116,12 @@ func _pose() -> Dictionary:
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	if rename_to != "" and AnoMechNet.running:
+		AnoMechNet.set_display_name(rename_to)
+		print("[test] renamed; host shows %s" % AnoMechNet.names.get(AnoMechNet.my_peer_id, "?"))
+		rename_to = ""
+		get_tree().create_timer(1.0).timeout.connect(func():
+			print("[test] a second later the host's lobby shows %s" % AnoMechNet.names.get(AnoMechNet.my_peer_id, "?")))
 	if stall_seconds > 0.0 and AnoMechNet.running:
 		print("[test] stalling the main thread for %.1fs" % stall_seconds)
 		OS.delay_msec(int(stall_seconds * 1000))

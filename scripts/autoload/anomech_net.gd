@@ -27,6 +27,8 @@ signal pushed(from: Variant, direction: Vector3, distance: float, seconds: float
 enum State { OFFLINE, CONNECTING, GREETING, JOINED, RECONNECTING }
 
 const CLIENT_VERSION := "ffxiv-raidsimmer-0.1"
+const DEFAULT_NAME := "ffxiv-raidsimmer player"
+const MAX_NAME_LENGTH := 32
 # A peer can't vouch for AnoMech's build checksum; "unknown" is what the host lets through.
 const CHECKSUM := "unknown"
 const POSE_INTERVAL := 1.0 / 30.0
@@ -55,7 +57,7 @@ const KNOCKBACK_ROWS := {
 var state := State.OFFLINE
 var relay_url := ""
 var session_code := ""
-var display_name := "ffxiv-raidsimmer player"
+var display_name := DEFAULT_NAME
 var wanted_seat := ""
 var my_peer_id := ""
 var host_id := ""
@@ -130,7 +132,7 @@ func join(url: String, code: String, name: String, seat: String = "") -> void:
 	leave()
 	relay_url = url.strip_edges()
 	session_code = code.strip_edges().to_upper()
-	display_name = name.strip_edges().substr(0, 32) if name.strip_edges() != "" else display_name
+	display_name = clean_name(name) if clean_name(name) != "" else display_name
 	wanted_seat = seat if seat in AnoMechWire.ROLE_KEYS else _selected_seat()
 	_epoch = (randi() << 20) ^ randi()
 	_epoch = absi(_epoch) % (1 << 50) + 1
@@ -184,6 +186,28 @@ func leave() -> void:
 	started = false
 	_set_status("Not connected")
 	_forget_host_setup()
+
+
+## Your name as the AnoMech players see it (the host's party list, its lobby). Can change while
+## seated: a hello again tells the host, which shows it to everyone. AnoMech's own hello handling
+## takes the same stream back as a resume, so nothing else changes.
+func set_display_name(name: String) -> void:
+	var cleaned := clean_name(name)
+	if cleaned == "" or cleaned == display_name:
+		return
+	display_name = cleaned
+	if state == State.JOINED and my_peer_id != "":
+		_send_hello()
+		_set_status("Display name is now %s" % display_name)
+
+
+## A name as the host keeps it: no control characters, at most MAX_NAME_LENGTH long.
+static func clean_name(name: String) -> String:
+	var out := ""
+	for c in name.strip_edges():
+		if c.unicode_at(0) >= 32 and c.unicode_at(0) != 127:
+			out += c
+	return out.strip_edges().substr(0, MAX_NAME_LENGTH)
 
 
 func is_joined() -> bool:

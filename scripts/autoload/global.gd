@@ -93,3 +93,10 @@ func v2(vec3: Vector3) -> Vector2:
 
 #enum Role {Tank1 = 0, Tank2, Healer1, Healer2, Melee1, Melee2, Ranged, Caster}
 #enum Role_Category {Tank, Healer, DPS}
+
+
+## Whether a text field has the keyboard: the game's keys (pause, movement, jump, tab) are text
+## there, not commands. They're read in _input or polled, both of which a focused field can't stop.
+func is_typing() -> bool:
+	var focus := get_viewport().gui_get_focus_owner() if get_viewport() != null else null
+	return focus is LineEdit or focus is TextEdit

@@ -102,7 +102,8 @@ func _physics_process(delta : float) -> void:
 	if Input.is_action_pressed("right_click") and Input.is_action_pressed("left_click"):
 		Input.action_press("move_forward")
 	
-	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
+	var typing := Global.is_typing()
+	var input := Vector2.ZERO if typing else Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 	
 	var dir := (twist_pivot.transform.basis * Vector3(input.x, 0, input.y)).normalized()
 	if player.is_on_floor() and !player.sliding:
@@ -160,7 +161,7 @@ func _physics_process(delta : float) -> void:
 	
 	# Jumping.
 	if player.is_on_floor():
-		if Input.is_action_pressed("jump") and player.last_frame_floor:
+		if Input.is_action_pressed("jump") and player.last_frame_floor and not typing:
 			player.velocity.y = jump_force
 			jumping = true
 			player.anim_tree.set("parameters/conditions/jumping", true)
